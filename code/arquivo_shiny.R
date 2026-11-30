@@ -8,6 +8,8 @@ library(maps)
 library(dplyr)
 library(ggplot2)
 library(ggrepel)
+library(magick)
+
 
 
 # Aba "Desempenho por seleção" do aplicativo Shiny
@@ -346,10 +348,10 @@ ui <- page_navbar(
       ),
       card(
         fill = FALSE,
-        card_header("Participação e colocação por década e ano de Copa"),
+        card_header("Jogos disputados e colocação por edição da Copa"),
         card_body(
           style = "padding: 0.85rem;",
-          uiOutput("grade_decadas_ui")
+          plotOutput("grafico_desempenho_edicoes", height = "460px")
         )
       )
     )
@@ -751,83 +753,194 @@ traduzir_condicao_vitoria <- function(cond_vec) {
     }
   })
   
-   output$grade_decadas_ui <- renderUI({
-    sel <- input$selecao_escolhida
-    req(sel)
+  posicao_selecao_edicao <- function(selecao, ano) {
+    linha_wc <- wc_df[wc_df$year == ano, , drop = FALSE]
+    if (nrow(linha_wc) > 0) {
+      if (identical(linha_wc$winner[1], selecao)) return(1L)
+      if (identical(linha_wc$second[1], selecao)) return(2L)
+      if (identical(linha_wc$third[1], selecao)) return(3L)
+      if (identical(linha_wc$fourth[1], selecao)) return(4L)
+    }
     
-    blocos <- lapply(decadas_lista, function(dec) {
-      if (length(dec$anos) == 0) {
-        return(
-          tags$div(
-            class = "mb-3 p-3 border rounded bg-light text-muted",
-            tags$strong(paste0("Década ", dec$rotulo, ": ")),
-            tags$span("Sem edições da Copa do Mundo no período.")
-          )
-        )
+    sub_ano <- m_df[m_df$year == ano, , drop = FALSE]
+    if (nrow(sub_ano) == 0) return(NA_integer_)
+    
+    times <- unique(c(sub_ano$home_team, sub_ano$away_team))
+    times <- times[!is.na(times) & nzchar(times)]
+    if (!(selecao %in% times)) return(NA_integer_)
+    
+    metricas <- lapply(times, function(tm) {
+      jogos_tm <- sub_ano[(sub_ano$home_team == tm) | (sub_ano$away_team == tm), , drop = FALSE]
+      n_j <- nrow(jogos_tm)
+      vit <- sum(jogos_tm$winning_team == tm, na.rm = TRUE)
+      emp <- sum(jogos_tm$outcome == "D", na.rm = TRUE)
+      pts <- vit * 3L + emp
+      gp <- sum(ifelse(jogos_tm$home_team == tm, jogos_tm$home_score, jogos_tm$away_score), na.rm = TRUE)
+      gc <- sum(ifelse(jogos_tm$home_team == tm, jogos_tm$away_score, jogos_tm$home_score), na.rm = TRUE)
+      sg <- gp - gc
+      
+      podio_fixo <- NA_integer_
+      if (nrow(linha_wc) > 0) {
+        if (identical(linha_wc$winner[1], tm)) podio_fixo <- 1L
+        else if (identical(linha_wc$second[1], tm)) podio_fixo <- 2L
+        else if (identical(linha_wc$third[1], tm)) podio_fixo <- 3L
+        else if (identical(linha_wc$fourth[1], tm)) podio_fixo <- 4L
       }
       
-      celulas <- lapply(dec$anos, function(ano) {
-        info <- colocacao_selecao_ano(sel, ano)
-        
-        estilo_inline <- switch(
-          info$destaque,
-          "Campeão" = "background-color: #fff8db; border: 2px solid #d4a017; color: #3b2d00;",
-          "Vice-campeão" = "background-color: #f1f5f9; border: 2px solid #64748b; color: #1e293b;",
-          "3º lugar" = "background-color: #fdf1e8; border: 2px solid #a05a2c; color: #3d1e0a;",
-          "4º lugar" = "background-color: #e6f4ea; border: 2px solid #1e6b40; color: #0f3d22;",
-          "participou" = "background-color: #e7f3fb; border: 1.5px solid #155885; color: #0c3552;",
-          "background-color: #f8f9fa; border: 1px solid #dee2e6; color: #6c757d;"
-        )
-        
-        badge_estado <- if (info$participou) {
-          cor_badge <- switch(
-            info$destaque,
-            "Campeão" = "background-color: #b8860b; color: #ffffff;",
-            "Vice-campeão" = "background-color: #64748b; color: #ffffff;",
-            "3º lugar" = "background-color: #a05a2c; color: #ffffff;",
-            "4º lugar" = "background-color: #1e6b40; color: #ffffff;",
-            "background-color: #155885; color: #ffffff;"
-          )
-          tags$span(
-            class = "badge mb-1",
-            style = paste("font-weight: 600;", cor_badge),
-            "Participou"
-          )
-        } else {
-          tags$span(
-            class = "badge text-bg-secondary mb-1",
-            "Não participou"
-          )
-        }
-        
-        tags$div(
-          class = "col",
-          tags$div(
-            class = "h-100 p-3 rounded",
-            style = estilo_inline,
-            tags$div(
-              class = "d-flex justify-content-between align-items-center mb-2",
-              tags$span(class = "fw-bold fs-6", paste0("Copa ", ano)),
-              badge_estado
-            ),
-            tags$div(
-              class = "small fw-medium",
-              if (info$participou) paste0("Colocação: ", info$colocacao) else "Sem registo de participação"
-            )
-          )
-        )
-      })
-      
-      tags$div(
-        class = "mb-3 p-3 border rounded bg-white",
-        tags$div(class = "fw-bold mb-2 text-primary-emphasis", paste0("Década ", dec$rotulo)),
-        tags$div(class = "row row-cols-1 row-cols-sm-2 row-cols-md-3 g-2", celulas)
+      data.frame(
+        time = tm,
+        podio_fixo = podio_fixo,
+        n_jogos = n_j,
+        pts = pts,
+        sg = sg,
+        gp = gp,
+        stringsAsFactors = FALSE
       )
     })
     
-    do.call(tagList, blocos)
+    df_tab <- do.call(rbind, metricas)
+    df_tab <- df_tab[order(
+      ifelse(is.na(df_tab$podio_fixo), 999L, df_tab$podio_fixo),
+      -df_tab$n_jogos,
+      -df_tab$pts,
+      -df_tab$sg,
+      -df_tab$gp,
+      df_tab$time
+    ), , drop = FALSE]
+    
+    idx <- which(df_tab$time == selecao)
+    if (length(idx) == 0) return(NA_integer_)
+    as.integer(idx[1])
+  }
+  
+  obter_grob_bandeira <- function(url_img) {
+    if (is.null(url_img) || !nzchar(url_img)) return(NULL)
+    
+    if (requireNamespace("magick", quietly = TRUE)) {
+      img <- tryCatch(magick::image_read(url_img), error = function(e) NULL)
+      if (!is.null(img)) {
+        img <- magick::image_background(img, "none")
+        return(grid::rasterGrob(as.raster(img), interpolate = TRUE))
+      }
+    }
+    
+    if (grepl("\\.png(\\?.*)?$", url_img, ignore.case = TRUE) && requireNamespace("png", quietly = TRUE)) {
+      tmp_png <- tempfile(fileext = ".png")
+      ok <- tryCatch({
+        utils::download.file(url_img, destfile = tmp_png, mode = "wb", quiet = TRUE)
+        TRUE
+      }, error = function(e) FALSE)
+      if (ok && file.exists(tmp_png)) {
+        arr <- tryCatch(png::readPNG(tmp_png), error = function(e) NULL)
+        unlink(tmp_png)
+        if (!is.null(arr)) {
+          return(grid::rasterGrob(arr, interpolate = TRUE))
+        }
+      }
+    }
+    NULL
+  }
+  
+  output$grafico_desempenho_edicoes <- renderPlot({
+    req(input$selecao_escolhida)
+    sel <- input$selecao_escolhida
+    nome_pt <- traduzir_selecao(sel)
+    anos_copa <- sort(unique(wc_df$year))
+    
+    df_plot <- do.call(rbind, lapply(anos_copa, function(ano) {
+      sub_j <- m_df[(m_df$year == ano) & ((m_df$home_team == sel) | (m_df$away_team == sel)), , drop = FALSE]
+      n_jogos <- nrow(sub_j)
+      pos_num <- posicao_selecao_edicao(sel, ano)
+      rotulo_pos <- if (n_jogos > 0 && !is.na(pos_num)) {
+        paste0(pos_num, "º posição")
+      } else {
+        NA_character_
+      }
+      
+      data.frame(
+        ano = ano,
+        ano_fator = factor(ano, levels = as.character(anos_copa)),
+        jogos = as.integer(n_jogos),
+        rotulo_pos = rotulo_pos,
+        stringsAsFactors = FALSE
+      )
+    }))
+    
+    df_participou <- df_plot[df_plot$jogos > 0, , drop = FALSE]
+    max_y <- max(c(df_plot$jogos, 1), na.rm = TRUE)
+    limite_sup_y <- max_y + 1.15
+    
+    p <- ggplot(df_plot, aes(x = ano_fator, y = jogos)) +
+      geom_hline(
+        yintercept = seq(0, ceiling(max_y), by = 1),
+        color = "#e9ecef",
+        linewidth = 0.5
+      ) +
+      geom_blank(aes(y = limite_sup_y))
+    
+    if (nrow(df_participou) > 0) {
+      grob_bandeira <- obter_grob_bandeira(url_bandeira_selecao(sel))
+      largura_bandeira <- 0.52
+      altura_bandeira <- max(0.32, limite_sup_y * 0.065)
+      
+      if (!is.null(grob_bandeira)) {
+        for (i in seq_len(nrow(df_participou))) {
+          x_pos <- which(levels(df_plot$ano_fator) == as.character(df_participou$ano[i]))
+          y_pos <- df_participou$jogos[i]
+          
+          p <- p + annotation_custom(
+            grob = grob_bandeira,
+            xmin = x_pos - largura_bandeira / 2,
+            xmax = x_pos + largura_bandeira / 2,
+            ymin = y_pos - altura_bandeira / 2,
+            ymax = y_pos + altura_bandeira / 2
+          )
+        }
+      } else {
+        p <- p + geom_point(
+          data = df_participou,
+          size = 4,
+          color = "#155885"
+        )
+      }
+      
+      p <- p + geom_text(
+        data = df_participou[!is.na(df_participou$rotulo_pos), , drop = FALSE],
+        aes(
+          x = ano_fator,
+          y = jogos + altura_bandeira * 0.72,
+          label = rotulo_pos
+        ),
+        fontface = "bold",
+        size = 3.5,
+        color = "#1e293b",
+        vjust = 0
+      )
+    }
+    
+    p +
+      scale_y_continuous(
+        breaks = seq(0, ceiling(max_y), by = 1),
+        limits = c(0, limite_sup_y),
+        expand = expansion(mult = c(0.02, 0.04))
+      ) +
+      labs(
+        title = paste0("Jogos disputados por edição — ", nome_pt),
+        subtitle = paste0("Seleção selecionada: ", nome_pt),
+        x = "Edição da Copa do Mundo",
+        y = "Quantidade de jogos disputados",
+        caption = "Sem linha conectando edições; posição final exibida acima da bandeira."
+      ) +
+      theme_minimal(base_size = 12) +
+      theme(
+        panel.grid.major.x = element_blank(),
+        panel.grid.minor = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1, face = "bold"),
+        plot.title = element_text(face = "bold", size = 14),
+        plot.subtitle = element_text(face = "bold", color = "#0d6efd", size = 11),
+        plot.margin = margin(10, 14, 10, 10)
+      )
   })
-   
    # Aba 2 - Público e Jogos
    
    # 1. Preparar opções do dropdown "Ano - País-Sede"
