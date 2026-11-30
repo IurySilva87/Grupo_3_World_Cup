@@ -643,6 +643,7 @@ ui <- page_navbar(
   nav_panel(
     "Gols em Copas",
     layout_sidebar(
+      fillable = FALSE,
       sidebar = sidebar(
         width = 290,
         selectInput(
@@ -662,6 +663,65 @@ ui <- page_navbar(
             selected = ""
           )
         )
+      ),
+      
+      card(
+        full_screen = TRUE,
+        card_header("Evolução dos gols por jogo nas Copas"),
+        card_body(
+          tags$details(
+            class = "mb-3 border-bottom pb-3",
+            tags$summary(class = "fw-semibold text-primary", "Como ler este gráfico?"),
+            tags$ul(
+              class = "mb-0 mt-2",
+              tags$li(tags$strong("Linha ou ponto verde — média. "),
+                      "É o total de gols da Copa dividido pelo número de jogos."),
+              tags$li(tags$strong("Traço dentro da caixa — mediana. "),
+                      "É o valor do meio quando os jogos são ordenados pela quantidade de gols."),
+              tags$li(tags$strong("Caixa azul — faixa central. "),
+                      "Mostra onde ficaram os 50% centrais dos resultados, em número de gols por partida."),
+              tags$li(tags$strong("Pontos cinza — placares atípicos. "),
+                      "São jogos com quantidade de gols bem distante da faixa central daquela Copa.")
+            )
+          ),
+          plotOutput("grafico_media_gols", height = "380px"),
+          radioButtons(
+            "modo_media_gols", "Exibição",
+            choices = c("Até a edição" = "progressivo", "Só esta edição" = "individual"),
+            selected = "progressivo", inline = TRUE
+          ),
+          local({
+            anos <- sort(unique(as.integer(m_df$year)))
+            primeiro_ano <- anos[1]
+            div(
+              div(
+                class = "d-flex justify-content-between align-items-baseline mb-1",
+                tags$label(`for` = "deslizar_media_gols", "Edição da Copa"),
+                tags$output(id = "ano_visivel_media_gols", `for` = "deslizar_media_gols",
+                            class = "fw-semibold", primeiro_ano)
+              ),
+              tags$input(
+                id = "deslizar_media_gols", class = "form-range", type = "range",
+                min = 0, max = length(anos) - 1L, step = 1, value = 0,
+                `data-anos` = paste(anos, collapse = ","),
+                `aria-valuetext` = paste("Copa de", primeiro_ano),
+                oninput = paste(
+                  "const ano = Number(this.dataset.anos.split(',')[Number(this.value)]);",
+                  "document.getElementById('ano_visivel_media_gols').value = ano;",
+                  "this.setAttribute('aria-valuetext', 'Copa de ' + ano);",
+                  "Shiny.setInputValue('edicao_media_gols', ano);"
+                )
+              ),
+              div(
+                class = "d-flex justify-content-between small text-muted mb-2",
+                `aria-hidden` = "true",
+                span(primeiro_ano), span(tail(anos, 1))
+              )
+            )
+          }),
+          div(role = "status", textOutput("resumo_media_gols"))
+        ),
+        card_footer("Gols no tempo regulamentar e na prorrogação. Cobranças da disputa por pênaltis ficam fora da contagem.")
       ),
       
       # Linha 1: 2 cards fixos da edição (Total de Gols e Média de Gols por Jogo)
@@ -754,11 +814,20 @@ ui <- page_navbar(
         )
       ),
       
-      # Linha 3: Tabela da edição (1.º ao último: posição, seleção, vitórias, derrotas)
       card(
-        card_header("Classificação na Edição — Posição, Seleção, Vitórias e Derrotas"),
+        full_screen = TRUE,
+        card_header("Placar jogo a jogo"),
         div(
-          style = "max-height: 460px; overflow-y: auto;",
+          style = "width: 100%; max-width: 1120px; margin-inline: auto;",
+          plotOutput("grafico_gols_partidas", height = "375px")
+        ),
+        card_footer("Placar até o fim da partida, incluindo a prorrogação.")
+      ),
+      card(
+        full_screen = TRUE,
+        card_header("Classificação na edição"),
+        div(
+          style = "max-height: 430px; overflow-y: auto;",
           tableOutput("tabela_posicoes_edicao")
         )
       )
@@ -2020,6 +2089,83 @@ server <- function(input, output, session) {
     tags$div(class = "mt-2", elementos)
   })
   
+  # Evolução histórica em todas as edições.
+  gols_historicos <- m_df %>%
+    transmute(year = as.integer(year), gols = home_score + away_score)
+  resumo_historico_gols <- gols_historicos %>%
+    group_by(year) %>%
+    summarise(
+      jogos = n(),
+      total = sum(gols),
+      media = mean(gols),
+      mediana = median(gols),
+      inferior = quantile(gols, 0.25, names = FALSE),
+      superior = quantile(gols, 0.75, names = FALSE),
+      .groups = "drop"
+    )
+  
+  ano_consultado <- reactive({
+    anos <- resumo_historico_gols$year
+    ano <- input$edicao_media_gols
+    if (length(ano) == 1L && ano %in% anos) as.integer(ano) else min(anos)
+  })
+  
+  output$resumo_media_gols <- renderText({
+    r <- resumo_historico_gols[resumo_historico_gols$year == ano_consultado(), ]
+    decimal <- function(x) format(x, trim = TRUE, decimal.mark = ",")
+    paste0(
+      r$year, " · ", r$jogos, " jogos · ", r$total, " gols · Média: ",
+      formatC(r$media, format = "f", digits = 2, decimal.mark = ","),
+      " · Mediana: ", decimal(r$mediana),
+      " · Faixa central: ", decimal(r$inferior), " a ", decimal(r$superior), " gols"
+    )
+  })
+  
+  output$grafico_media_gols <- renderPlot({
+    anos <- resumo_historico_gols$year
+    ano <- ano_consultado()
+    individual <- identical(input$modo_media_gols, "individual")
+    selecionada <- resumo_historico_gols[anos == ano, ]
+    edicoes_visiveis <- if (individual) ano else anos[anos <= ano]
+    partidas_visiveis <- gols_historicos[gols_historicos$year %in% edicoes_visiveis, ]
+    medias_visiveis <- resumo_historico_gols[anos %in% edicoes_visiveis, ]
+    maior_placar <- max(gols_historicos$gols)
+    cor_media <- "#087D71"
+    cor_caixa <- "#507591"
+    
+    # Os limites verticais são os mesmos para qualquer edição ou modo.
+    grafico <- ggplot(partidas_visiveis, aes(x = year, y = gols, group = year))
+    if (!individual) {
+      grafico <- grafico +
+        geom_vline(xintercept = ano, colour = "#ACB8C2", linewidth = 0.55, linetype = "dashed")
+    }
+    grafico <- grafico +
+      geom_boxplot(
+        width = if (individual) 0.26 else 2.4,
+        colour = cor_caixa, fill = "#DBE7EF", linewidth = 0.55,
+        outlier.colour = "#556572", outlier.size = 1.55, outlier.alpha = 0.8
+      )
+    if (nrow(medias_visiveis) > 1L) {
+      grafico <- grafico +
+        geom_line(data = medias_visiveis, aes(y = media, group = 1),
+                  colour = cor_media, linewidth = 1)
+    }
+    grafico +
+      geom_point(data = selecionada, aes(y = media), size = if (individual) 4.6 else 3.9,
+                 shape = 21, colour = "#FFFFFF", fill = cor_media, stroke = 0.9) +
+      scale_x_continuous(
+        breaks = if (individual) ano else c(1930, 1954, 1974, 1994, 2018),
+        limits = if (individual) ano + c(-0.5, 0.5) else range(anos) + c(-2.5, 2.5),
+        expand = expansion(mult = 0)
+      ) +
+      scale_y_continuous(breaks = seq(0, maior_placar, by = 2),
+                         limits = c(0, maior_placar),
+                         expand = expansion(add = c(0.35, 0.6))) +
+      labs(x = "Edição da Copa", y = "Gols por jogo") +
+      theme_minimal(base_size = 13) +
+      theme(panel.grid.major.x = element_blank(), panel.grid.minor = element_blank())
+  }, alt = "Distribuição e média de gols por jogo. Use o controle abaixo para avançar pelas edições ou consultar uma única Copa.")
+  
   # 3. Partidas da edição selecionada
   
   jogos_edicao_gols <- reactive({
@@ -2170,15 +2316,84 @@ server <- function(input, output, session) {
     selecao_stats_gols()$posicao_rotulo
   })
   
-  # 8. Tabela filtrada pela edição: posição (1.º ao último), seleção, vitórias, derrotas
+  # Gols por partida da seleção na edição escolhida.
+  output$grafico_gols_partidas <- renderPlot({
+    selecao <- input$selecao_gols_filtro
+    req(selecao)
+    
+    partidas <- jogos_edicao_gols() %>%
+      filter(home_team == selecao | away_team == selecao) %>%
+      arrange(date)
+    validate(need(nrow(partidas) > 0, "Selecione uma equipe que disputou esta edição."))
+    
+    lado_casa <- partidas$home_team == selecao
+    adversario <- traduzir_selecao_gols(ifelse(lado_casa, partidas$away_team, partidas$home_team))
+    data_curta <- format(as.Date(partidas$date), "%d/%m")
+    rotulos <- vapply(paste0(adversario, " · ", data_curta), function(rotulo) {
+      paste(strwrap(rotulo, width = 24), collapse = "\n")
+    }, character(1), USE.NAMES = FALSE)
+    marcados <- ifelse(lado_casa, partidas$home_score, partidas$away_score)
+    sofridos <- ifelse(lado_casa, partidas$away_score, partidas$home_score)
+    jogos <- nrow(partidas)
+    maior_placar <- max(1L, marcados, sofridos)
+    espaco_placar <- max(1.2, maior_placar * 0.35)
+    limite <- maior_placar + espaco_placar + 0.45
+    meia_altura <- min(0.23, jogos / 12)
+    cor_marcados <- "#087D71"
+    cor_sofridos <- "#B63E32"
+    
+    quadro <- data.frame(
+      linha = rev(seq_len(jogos)),
+      marcados = marcados,
+      sofridos = sofridos,
+      placar = paste(marcados, "×", sofridos)
+    )
+    
+    ggplot(quadro) +
+      geom_hline(yintercept = seq_len(jogos) - 0.5, colour = "#E4E9ED", linewidth = 0.4) +
+      geom_rect(
+        aes(xmin = -espaco_placar - marcados, xmax = -espaco_placar,
+            ymin = linha - meia_altura, ymax = linha + meia_altura),
+        fill = cor_marcados
+      ) +
+      geom_rect(
+        aes(xmin = espaco_placar, xmax = espaco_placar + sofridos,
+            ymin = linha - meia_altura, ymax = linha + meia_altura),
+        fill = cor_sofridos
+      ) +
+      geom_text(aes(x = 0, y = linha, label = placar),
+                colour = "#223340", fontface = "bold", size = 4.6) +
+      annotate("text", x = -(limite + espaco_placar) / 2, y = jogos + 0.66,
+               label = "Marcados", colour = cor_marcados, fontface = "bold", size = 4.05) +
+      annotate("text", x = (limite + espaco_placar) / 2, y = jogos + 0.66,
+               label = "Sofridos", colour = cor_sofridos, fontface = "bold", size = 4.05) +
+      scale_x_continuous(limits = c(-limite, limite), breaks = NULL, expand = expansion(mult = 0)) +
+      scale_y_continuous(
+        breaks = seq_len(jogos), labels = rev(rotulos),
+        limits = c(0.42, jogos + 1.18),
+        expand = expansion(mult = 0)
+      ) +
+      labs(title = paste(traduzir_selecao_gols(selecao), "—", input$edicao_gols), x = NULL, y = NULL) +
+      theme_minimal(base_size = 14) +
+      theme(
+        panel.grid = element_blank(),
+        axis.text.y = element_text(colour = "#223340", margin = margin(r = 9)),
+        plot.title.position = "plot",
+        plot.title = element_text(face = "bold", colour = "#223340", margin = margin(b = 8)),
+        plot.margin = margin(10, 16, 8, 10)
+      )
+  })
+  
+  # Tabela de gols por seleção na edição.
   
   output$tabela_posicoes_edicao <- renderTable({
     df_c <- classificacao_edicao_gols()
     data.frame(
       `Posição` = df_c$posicao_rotulo,
       `Seleção` = df_c$selecao_pt,
-      `Vitórias` = df_c$vitorias,
-      `Derrotas` = df_c$derrotas,
+      `Gols marcados` = df_c$gols_marcados,
+      `Gols sofridos` = df_c$gols_sofridos,
+      `Saldo de gols` = df_c$saldo_gols,
       check.names = FALSE
     )
   }, striped = TRUE, hover = TRUE, spacing = "xs", align = "c", width = "100%")
