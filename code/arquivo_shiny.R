@@ -14,23 +14,185 @@ library(magick)
 
 # Aba "Desempenho por seleção" do aplicativo Shiny
 
-raiz_projeto <- if (file.exists("01_read_data.R") && file.exists("../data/raw")) {
-  normalizePath("..", winslash = "/", mustWork = TRUE)
-} else if (file.exists("code/01_read_data.R") || file.exists("app.R") || file.exists("project.Rproj")) {
-  normalizePath(getwd(), winslash = "/", mustWork = TRUE)
-} else {
-  stop("Não foi possível localizar a raiz do projeto.")
+# Carregamento e correções da auditoria das Copas de 1930 a 2018
+# O leitor do projeto carrega os CSVs de data/raw. As mudanças ocorrem em memória.
+
+candidatas_raiz <- c(".", "..")
+tem_leitor <- file.exists(file.path(candidatas_raiz, "code", "01_read_data.R"))
+if (!any(tem_leitor)) {
+  stop("Abra o projeto do RStudio ou execute o aplicativo a partir da pasta code.",
+       call. = FALSE)
+}
+raiz_projeto <- normalizePath(candidatas_raiz[which(tem_leitor)[1L]],
+                              winslash = "/", mustWork = TRUE)
+source(file.path(raiz_projeto, "code", "01_read_data.R"), local = TRUE,
+       encoding = "UTF-8")
+
+aplicar_correcoes_copa <- function(dados, chaves, ajustes, arquivo) {
+  linhas <- match(ajustes$chave, chaves)
+  chaves_duplicadas <- unique(chaves[duplicated(chaves)])
+  problema <- which(is.na(linhas) | ajustes$chave %in% chaves_duplicadas)
+  if (length(problema)) {
+    stop(sprintf("%s: chave ausente ou duplicada na auditoria (%s).",
+                 arquivo, ajustes$chave[problema[1L]]), call. = FALSE)
+  }
+  
+  # Valida a base recebida antes de aplicar qualquer mudança.
+  campos <- unique(ajustes$campo)
+  if (!all(campos %in% names(dados))) {
+    stop(sprintf("%s: coluna esperada ausente na base (%s).", arquivo,
+                 paste(setdiff(campos, names(dados)), collapse = ", ")), call. = FALSE)
+  }
+  for (campo in campos) {
+    idx <- which(ajustes$campo == campo)
+    atual <- as.character(dados[[campo]][linhas[idx]])
+    atual[is.na(atual)] <- ""
+    divergencia <- which(atual != ajustes$antes[idx])
+    if (length(divergencia)) {
+      i <- divergencia[1L]
+      j <- idx[i]
+      stop(sprintf("%s: valor inesperado para %s no campo %s. Esperado %s, encontrado %s.",
+                   arquivo, ajustes$chave[j], campo,
+                   encodeString(ajustes$antes[j], quote = '"'),
+                   encodeString(atual[i], quote = '"')), call. = FALSE)
+    }
+  }
+  
+  for (campo in campos) {
+    idx <- which(ajustes$campo == campo)
+    novo <- ajustes$depois[idx]
+    if (campo == "attendance") {
+      novo <- as.integer(novo)
+    }
+    dados[[campo]][linhas[idx]] <- novo
+  }
+  dados
 }
 
-dir_anterior <- getwd()
-setwd(raiz_projeto)
-on.exit(setwd(dir_anterior), add = TRUE)
+# Chaves das edições: ano.
+# Chaves das partidas: ano | data | seleção da primeira coluna | adversário.
+# As duas tabelas abaixo incorporam as 100 alterações da auditoria.
+ler_ajustes_copa <- function(conteudo) {
+  utils::read.delim(text = conteudo, colClasses = "character", quote = "",
+                    na.strings = NULL, strip.white = FALSE)
+}
 
-source("code/01_read_data.R")
+wc_raw <- load_world_cup_data(file.path(raiz_projeto, "data", "raw"))
 
-wc_raw <- load_world_cup_data("data/raw")
-wc_df <- wc_raw$worldcups
-m_df <- wc_raw$wcmatches
+wc_df <- aplicar_correcoes_copa(
+  wc_raw$worldcups, as.character(wc_raw$worldcups$year),
+  ler_ajustes_copa(
+    "chave	campo	antes	depois
+1930	attendance	434000	590549
+1934	attendance	395000	363000
+1938	attendance	483000	375700
+1950	attendance	1337000	1045246
+1954	attendance	943000	768607
+1958	attendance	868000	819810
+1962	attendance	776000	893172
+1966	attendance	1614677	1563135
+1970	attendance	1673975	1603975
+1974	attendance	1774022	1865753
+1974	host	Germany	West Germany
+1978	attendance	1610215	1545791
+1982	attendance	1856277	2109723
+1986	attendance	2407431	2394031
+1990	attendance	2527348	2516215
+1994	attendance	3568567	3587538
+1998	attendance	2859234	2785100
+2002	attendance	2724604	2705197
+2006	attendance	3367000	3359439
+2010	attendance	2167984	3178856
+2014	attendance	3441450	3429873"),
+  "worldcups.csv"
+)
+
+chaves_partidas <- with(wc_raw$wcmatches, paste(year, date, home_team, away_team, sep = "|"))
+m_df <- aplicar_correcoes_copa(
+  wc_raw$wcmatches, chaves_partidas,
+  ler_ajustes_copa(
+    "chave	campo	antes	depois
+1934|1934-05-31|Italy|Spain	win_conditions		Draw after extra time (replay required)
+1938|1938-06-04|Germany|Switzerland	win_conditions		Draw after extra time (replay required)
+1938|1938-06-05|Cuba|Romania	win_conditions		Draw after extra time (replay required)
+1938|1938-06-05|Hungary|Dutch West Indies	away_team	Dutch West Indies	Dutch East Indies
+1938|1938-06-05|Hungary|Dutch West Indies	losing_team	Dutch West Indies	Dutch East Indies
+1938|1938-06-12|Brazil|Czechoslovakia	win_conditions		Draw after extra time (replay required)
+1954|1954-06-17|Belgium|England	win_conditions		Draw after extra time
+1954|1954-06-19|Brazil|Yugoslavia	win_conditions		Draw after extra time
+1974|1974-06-13|Brazil|Yugoslavia	country	Germany	West Germany
+1974|1974-06-14|Zaire|Scotland	country	Germany	West Germany
+1974|1974-06-14|East Germany|Australia	country	Germany	West Germany
+1974|1974-06-14|West Germany|Chile	country	Germany	West Germany
+1974|1974-06-15|Italy|Haiti	country	Germany	West Germany
+1974|1974-06-15|Poland|Argentina	country	Germany	West Germany
+1974|1974-06-15|Sweden|Bulgaria	country	Germany	West Germany
+1974|1974-06-15|Uruguay|Netherlands	country	Germany	West Germany
+1974|1974-06-18|Chile|East Germany	country	Germany	West Germany
+1974|1974-06-18|West Germany|Australia	country	Germany	West Germany
+1974|1974-06-18|Scotland|Brazil	country	Germany	West Germany
+1974|1974-06-18|Yugoslavia|Zaire	country	Germany	West Germany
+1974|1974-06-19|Argentina|Italy	country	Germany	West Germany
+1974|1974-06-19|Bulgaria|Uruguay	country	Germany	West Germany
+1974|1974-06-19|Haiti|Poland	country	Germany	West Germany
+1974|1974-06-19|Netherlands|Sweden	country	Germany	West Germany
+1974|1974-06-22|Australia|Chile	country	Germany	West Germany
+1974|1974-06-22|Zaire|Brazil	country	Germany	West Germany
+1974|1974-06-22|West Germany|East Germany	country	Germany	West Germany
+1974|1974-06-22|Scotland|Yugoslavia	country	Germany	West Germany
+1974|1974-06-23|Argentina|Haiti	country	Germany	West Germany
+1974|1974-06-23|Bulgaria|Netherlands	country	Germany	West Germany
+1974|1974-06-23|Poland|Italy	country	Germany	West Germany
+1974|1974-06-23|Sweden|Uruguay	country	Germany	West Germany
+1974|1974-06-26|Brazil|East Germany	country	Germany	West Germany
+1974|1974-06-26|West Germany|Yugoslavia	country	Germany	West Germany
+1974|1974-06-26|Netherlands|Argentina	country	Germany	West Germany
+1974|1974-06-26|Sweden|Poland	country	Germany	West Germany
+1974|1974-06-30|Argentina|Brazil	country	Germany	West Germany
+1974|1974-06-30|East Germany|Netherlands	country	Germany	West Germany
+1974|1974-06-30|West Germany|Sweden	country	Germany	West Germany
+1974|1974-06-30|Poland|Yugoslavia	country	Germany	West Germany
+1974|1974-07-03|Argentina|East Germany	country	Germany	West Germany
+1974|1974-07-03|West Germany|Poland	country	Germany	West Germany
+1974|1974-07-03|Netherlands|Brazil	country	Germany	West Germany
+1974|1974-07-03|Sweden|Yugoslavia	country	Germany	West Germany
+1974|1974-07-06|Brazil|Poland	country	Germany	West Germany
+1974|1974-07-07|West Germany|Netherlands	country	Germany	West Germany
+1994|1994-06-20|Brazil|Russia	city	Palo Alto	Stanford
+1994|1994-06-22|United States|Colombia	stage	 Group A	Group A
+1994|1994-06-24|Brazil|Cameroon	city	Palo Alto	Stanford
+1994|1994-06-26|Switzerland|Colombia	city	Palo Alto	Stanford
+1994|1994-06-28|Russia|Cameroon	city	Palo Alto	Stanford
+1994|1994-07-04|United States|Brazil	city	Palo Alto	Stanford
+1994|1994-07-10|Romania|Sweden	city	Palo Alto	Stanford
+1998|1998-06-25|United States|Serbia	away_team	Serbia	FR Yugoslavia
+1998|1998-06-25|United States|Serbia	winning_team	Serbia	FR Yugoslavia
+2006|2006-06-11|Serbia|Netherlands	home_team	Serbia	Serbia and Montenegro
+2006|2006-06-11|Serbia|Netherlands	losing_team	Serbia	Serbia and Montenegro
+2006|2006-06-16|Argentina|Serbia	away_team	Serbia	Serbia and Montenegro
+2006|2006-06-16|Argentina|Serbia	losing_team	Serbia	Serbia and Montenegro
+2006|2006-06-21|Ivory Coast|Serbia	away_team	Serbia	Serbia and Montenegro
+2006|2006-06-21|Ivory Coast|Serbia	losing_team	Serbia	Serbia and Montenegro
+2006|2006-06-23|Switzerland|South Korea	stage	Group H	Group G
+2006|2006-06-23|Ukraine|Tunisia	stage	Group G	Group H
+2006|2006-06-26|Switzerland|Ukraine	win_conditions	Ukraine won in penalties (3- 0)	Ukraine won in penalties (3 - 0)
+2010|2010-06-12|England|United States	city	Rustenburg	Phokeng
+2010|2010-06-15|New Zealand|Slovakia	city	Rustenburg	Phokeng
+2010|2010-06-19|Ghana|Australia	city	Rustenburg	Phokeng
+2010|2010-06-22|Mexico|Uruguay	city	Rustenburg	Phokeng
+2010|2010-06-24|Denmark|Japan	city	Rustenburg	Phokeng
+2010|2010-06-26|United States|Ghana	city	Rustenburg	Phokeng
+2014|2014-06-14|Ivory Coast|Japan	city	Recife	São Lourenço da Mata
+2014|2014-06-18|Australia|Netherlands	city	Curitiba	Porto Alegre
+2014|2014-06-20|Italy|Costa Rica	city	Recife	São Lourenço da Mata
+2014|2014-06-23|Croatia|Mexico	city	Recife	São Lourenço da Mata
+2014|2014-06-26|United States|Germany	city	Recife	São Lourenço da Mata
+2014|2014-06-29|Costa Rica|Greece	city	Recife	São Lourenço da Mata
+2018|2018-06-26|Iceland|Croatia	stage	Group D 	Group D
+2018|2018-07-01|Croatia|Denmark	win_conditions	Croatia won in penalties (3- 2)	Croatia won in penalties (3 - 2)
+2018|2018-07-03|Colombia|England	win_conditions	England won in penalties (4 -3)	England won in penalties (4 - 3)"),
+  "wcmatches.csv"
+)
 m_df$stage <- trimws(as.character(m_df$stage))
 
 traduzir_selecao <- function(x) {
@@ -56,7 +218,7 @@ traduzir_selecao <- function(x) {
     "Czech Republic" = "República Tcheca",
     "Czechoslovakia" = "Tchecoslováquia",
     "Denmark" = "Dinamarca",
-    "Dutch West Indies" = "Índias Orientais Holandesas",
+    "Dutch East Indies" = "Índias Orientais Holandesas",
     "Ecuador" = "Equador",
     "Egypt" = "Egito",
     "El Salvador" = "El Salvador",
@@ -210,7 +372,8 @@ url_bandeira_selecao <- function(selecao) {
     "Czechoslovakia" = "https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Czechoslovakia.svg",
     "Yugoslavia" = "https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_SFR_Yugoslavia.svg",
     "FR Yugoslavia" = "https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Serbia_and_Montenegro_(1992%E2%80%932006).svg",
-    "Dutch West Indies" = "https://flagcdn.com/w160/id.png",
+    "Serbia and Montenegro" = "https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Serbia_and_Montenegro_(1992%E2%80%932006).svg",
+    "Dutch East Indies" = "https://flagcdn.com/w160/id.png",
     "East Germany" = "https://upload.wikimedia.org/wikipedia/commons/a/a1/Flag_of_East_Germany.svg",
     "Zaire" = "https://commons.wikimedia.org/wiki/Special:FilePath/Flag_of_Zaire.svg"
   )
@@ -356,7 +519,7 @@ ui <- page_navbar(
       )
     )
   ),
-
+  
   # Interface do usuário (UI) do aplicativo Shiny (Painel País sede e público)
   
   nav_panel(
@@ -475,132 +638,132 @@ ui <- page_navbar(
     )
   ),
   
-# Interface do usuário (UI) do aplicativo Shiny (Desempenho das seleções por copa)
-
-nav_panel(
-  "Gols em Copas",
-  layout_sidebar(
-    sidebar = sidebar(
-      width = 290,
-      selectInput(
-        inputId = "edicao_gols",
-        label = "Edição da Copa (Ano - País-Sede):",
-        choices = NULL
+  # Interface do usuário (UI) do aplicativo Shiny (Desempenho das seleções por copa)
+  
+  nav_panel(
+    "Gols em Copas",
+    layout_sidebar(
+      sidebar = sidebar(
+        width = 290,
+        selectInput(
+          inputId = "edicao_gols",
+          label = "Edição da Copa (Ano - País-Sede):",
+          choices = NULL
+        ),
+        uiOutput("bandeiras_gols_ui"),
+        hr(),
+        p(strong("Selecione uma Seleção:"), class = "mb-1"),
+        div(
+          style = "max-height: 360px; overflow-y: auto;",
+          radioButtons(
+            inputId = "selecao_gols_filtro",
+            label = NULL,
+            choices = c("A carregar..." = ""),
+            selected = ""
+          )
+        )
       ),
-      uiOutput("bandeiras_gols_ui"),
-      hr(),
-      p(strong("Selecione uma Seleção:"), class = "mb-1"),
-      div(
-        style = "max-height: 360px; overflow-y: auto;",
-        radioButtons(
-          inputId = "selecao_gols_filtro",
-          label = NULL,
-          choices = c("A carregar..." = ""),
-          selected = ""
+      
+      # Linha 1: 2 cards fixos da edição (Total de Gols e Média de Gols por Jogo)
+      
+      layout_columns(
+        col_widths = c(6, 6),
+        value_box(
+          title = div(
+            style = "text-align: center; width: 100%; font-size: 0.80rem; font-weight: 600;",
+            "Total de Gols da Copa"
+          ),
+          value = div(
+            style = "text-align: center; width: 100%; font-size: 1.6rem; font-weight: 700; line-height: 1.15;",
+            textOutput("kpi_total_gols_copa")
+          ),
+          showcase = bs_icon("trophy-fill"),
+          theme = "primary",
+          max_height = "95px"
+        ),
+        value_box(
+          title = div(
+            style = "text-align: center; width: 100%; font-size: 0.80rem; font-weight: 600;",
+            "Média de Gols por Jogo"
+          ),
+          value = div(
+            style = "text-align: center; width: 100%; font-size: 1.6rem; font-weight: 700; line-height: 1.15;",
+            textOutput("kpi_media_gols_jogo")
+          ),
+          showcase = bs_icon("bar-chart-fill"),
+          theme = "info",
+          max_height = "95px"
+        )
+      ),
+      
+      # Linha 2: 4 cards filtrados pela seleção clicada na edição
+      
+      layout_columns(
+        col_widths = c(3, 3, 3, 3),
+        value_box(
+          title = div(
+            style = "text-align: center; width: 100%; font-size: 0.78rem; font-weight: 600;",
+            "Gols Marcados"
+          ),
+          value = div(
+            style = "text-align: center; width: 100%; font-size: 1.5rem; font-weight: 700; line-height: 1.15;",
+            textOutput("kpi_gols_marcados")
+          ),
+          showcase = bs_icon("plus-circle-fill"),
+          theme = "success",
+          max_height = "95px"
+        ),
+        value_box(
+          title = div(
+            style = "text-align: center; width: 100%; font-size: 0.78rem; font-weight: 600;",
+            "Gols Sofridos"
+          ),
+          value = div(
+            style = "text-align: center; width: 100%; font-size: 1.5rem; font-weight: 700; line-height: 1.15;",
+            textOutput("kpi_gols_sofridos")
+          ),
+          showcase = bs_icon("dash-circle-fill"),
+          theme = "danger",
+          max_height = "95px"
+        ),
+        value_box(
+          title = div(
+            style = "text-align: center; width: 100%; font-size: 0.78rem; font-weight: 600;",
+            "Saldo de Gols"
+          ),
+          value = div(
+            style = "text-align: center; width: 100%; font-size: 1.5rem; font-weight: 700; line-height: 1.15;",
+            textOutput("kpi_saldo_gols")
+          ),
+          showcase = bs_icon("arrows-expand"),
+          theme = "secondary",
+          max_height = "95px"
+        ),
+        value_box(
+          title = div(
+            style = "text-align: center; width: 100%; font-size: 0.78rem; font-weight: 600;",
+            "Posição Final"
+          ),
+          value = div(
+            style = "text-align: center; width: 100%; font-size: 1.5rem; font-weight: 700; line-height: 1.15;",
+            textOutput("kpi_posicao_final")
+          ),
+          showcase = bs_icon("award-fill"),
+          theme = "warning",
+          max_height = "95px"
+        )
+      ),
+      
+      # Linha 3: Tabela da edição (1.º ao último: posição, seleção, vitórias, derrotas)
+      card(
+        card_header("Classificação na Edição — Posição, Seleção, Vitórias e Derrotas"),
+        div(
+          style = "max-height: 460px; overflow-y: auto;",
+          tableOutput("tabela_posicoes_edicao")
         )
       )
-    ),
-    
-    # Linha 1: 2 cards fixos da edição (Total de Gols e Média de Gols por Jogo)
-    
-    layout_columns(
-      col_widths = c(6, 6),
-      value_box(
-        title = div(
-          style = "text-align: center; width: 100%; font-size: 0.80rem; font-weight: 600;",
-          "Total de Gols da Copa"
-        ),
-        value = div(
-          style = "text-align: center; width: 100%; font-size: 1.6rem; font-weight: 700; line-height: 1.15;",
-          textOutput("kpi_total_gols_copa")
-        ),
-        showcase = bs_icon("trophy-fill"),
-        theme = "primary",
-        max_height = "95px"
-      ),
-      value_box(
-        title = div(
-          style = "text-align: center; width: 100%; font-size: 0.80rem; font-weight: 600;",
-          "Média de Gols por Jogo"
-        ),
-        value = div(
-          style = "text-align: center; width: 100%; font-size: 1.6rem; font-weight: 700; line-height: 1.15;",
-          textOutput("kpi_media_gols_jogo")
-        ),
-        showcase = bs_icon("bar-chart-fill"),
-        theme = "info",
-        max_height = "95px"
-      )
-    ),
-    
-    # Linha 2: 4 cards filtrados pela seleção clicada na edição
-    
-    layout_columns(
-      col_widths = c(3, 3, 3, 3),
-      value_box(
-        title = div(
-          style = "text-align: center; width: 100%; font-size: 0.78rem; font-weight: 600;",
-          "Gols Marcados"
-        ),
-        value = div(
-          style = "text-align: center; width: 100%; font-size: 1.5rem; font-weight: 700; line-height: 1.15;",
-          textOutput("kpi_gols_marcados")
-        ),
-        showcase = bs_icon("plus-circle-fill"),
-        theme = "success",
-        max_height = "95px"
-      ),
-      value_box(
-        title = div(
-          style = "text-align: center; width: 100%; font-size: 0.78rem; font-weight: 600;",
-          "Gols Sofridos"
-        ),
-        value = div(
-          style = "text-align: center; width: 100%; font-size: 1.5rem; font-weight: 700; line-height: 1.15;",
-          textOutput("kpi_gols_sofridos")
-        ),
-        showcase = bs_icon("dash-circle-fill"),
-        theme = "danger",
-        max_height = "95px"
-      ),
-      value_box(
-        title = div(
-          style = "text-align: center; width: 100%; font-size: 0.78rem; font-weight: 600;",
-          "Saldo de Gols"
-        ),
-        value = div(
-          style = "text-align: center; width: 100%; font-size: 1.5rem; font-weight: 700; line-height: 1.15;",
-          textOutput("kpi_saldo_gols")
-        ),
-        showcase = bs_icon("arrows-expand"),
-        theme = "secondary",
-        max_height = "95px"
-      ),
-      value_box(
-        title = div(
-          style = "text-align: center; width: 100%; font-size: 0.78rem; font-weight: 600;",
-          "Posição Final"
-        ),
-        value = div(
-          style = "text-align: center; width: 100%; font-size: 1.5rem; font-weight: 700; line-height: 1.15;",
-          textOutput("kpi_posicao_final")
-        ),
-        showcase = bs_icon("award-fill"),
-        theme = "warning",
-        max_height = "95px"
-      )
-    ),
-    
-    # Linha 3: Tabela da edição (1.º ao último: posição, seleção, vitórias, derrotas)
-    card(
-      card_header("Classificação na Edição — Posição, Seleção, Vitórias e Derrotas"),
-      div(
-        style = "max-height: 460px; overflow-y: auto;",
-        tableOutput("tabela_posicoes_edicao")
-      )
     )
-  )
-))
+  ))
 
 # Servidor do aplicativo Shiny
 
@@ -670,6 +833,12 @@ traduzir_condicao_vitoria <- function(cond_vec) {
   vapply(cond_vec, function(txt) {
     if (is.na(txt) || trimws(txt) == "") return("")
     res <- trimws(txt)
+    if (res == "Draw after extra time (replay required)") {
+      return("Empate após prorrogação, com jogo de desempate")
+    }
+    if (res == "Draw after extra time") {
+      return("Empate após prorrogação")
+    }
     
     res <- sub(
       "^(.+?)\\s+won\\s+(?:in|on)\\s+penalties\\s*\\(([^)]+)\\)$",
@@ -703,8 +872,8 @@ traduzir_condicao_vitoria <- function(cond_vec) {
   }, character(1))
 }
 
-    
-  server <- function(input, output, session) {
+
+server <- function(input, output, session) {
   
   # Aba 1 - Desempenho por seleção
   
@@ -1178,8 +1347,8 @@ traduzir_condicao_vitoria <- function(cond_vec) {
   }
   
   # 6.Configuração dos mapas das sedes 
- 
-   output$mapa_sedes <- renderPlot({
+  
+  output$mapa_sedes <- renderPlot({
     req(input$edicao_sede)
     cor_agua <- "#b8dff8"
     cor_vizinho <- "#cfd6de"
@@ -1224,7 +1393,7 @@ traduzir_condicao_vitoria <- function(cond_vec) {
     }
     
     # --- MODO 1: "Não selecionado" -> Mapa-múndi com países-sede destacados e anos ---
-   
+    
     if (identical(input$edicao_sede, "NAO_SELECIONADO")) {
       df_validos <- wc_df[!is.na(wc_df$host) & nzchar(trimws(as.character(wc_df$host))), , drop = FALSE]
       
@@ -1416,7 +1585,7 @@ traduzir_condicao_vitoria <- function(cond_vec) {
           )
       )
     }
-   
+    
     # --- MODO 2: Edição selecionada (países-sede em dourado alpha 0.50 + vizinhos em cinza) ---
     
     ano_sel <- as.numeric(input$edicao_sede)
@@ -1437,11 +1606,19 @@ traduzir_condicao_vitoria <- function(cond_vec) {
       "Foxborough" = "Boston",
       "East Rutherford" = "New York",
       "Pasadena" = "Los Angeles",
-      "Stanford" = "San Francisco",
       "Pontiac" = "Detroit",
       "Saint-Denis" = "Paris",
       "Gelsenkirchen" = "Gelsenkirchen",
       "Kaiserslautern" = "Kaiserslautern"
+    )
+    
+    # Coordenadas dos estádios nas sedes revisadas, com prioridade sobre o centro urbano.
+    # Beira-Rio (A DEZ), Stanford Stadium (Olympedia), Royal Bafokeng e Arena Pernambuco.
+    coords_estadios_auditados <- data.frame(
+      city = c("Porto Alegre", "Stanford", "Phokeng", "São Lourenço da Mata"),
+      long_estadio = c(-51.2361, -122.161111, 27.1607, -35.00833),
+      lat_estadio = c(-30.0655, 37.434444, -25.5786, -8.04056),
+      stringsAsFactors = FALSE
     )
     
     coords_fallback <- data.frame(
@@ -1481,9 +1658,10 @@ traduzir_condicao_vitoria <- function(cond_vec) {
         by = c("city_lookup" = "name")
       ) %>%
       left_join(coords_fallback, by = "city") %>%
+      left_join(coords_estadios_auditados, by = "city") %>%
       mutate(
-        long = ifelse(!is.na(long_wc), long_wc, long_fb),
-        lat = ifelse(!is.na(lat_wc), lat_wc, lat_fb)
+        long = coalesce(long_estadio, long_wc, long_fb),
+        lat = coalesce(lat_estadio, lat_wc, lat_fb)
       ) %>%
       filter(!is.na(lat), !is.na(long)) %>%
       mutate(
@@ -1596,7 +1774,7 @@ traduzir_condicao_vitoria <- function(cond_vec) {
   })
   
   # 7. Tabela de jogos: seleções em português, sem coluna de público e células centralizadas
-   
+  
   output$tabela_jogos_sede <- renderTable({
     req(input$edicao_sede, input$cidade_sede_filtro)
     if (identical(input$edicao_sede, "NAO_SELECIONADO")) {
@@ -1639,372 +1817,372 @@ traduzir_condicao_vitoria <- function(cond_vec) {
   }, striped = TRUE, hover = TRUE, spacing = "xs", align = "c", width = "100%")
   
   
-   # Aba 3 - Desempenho das seleções por copa
-   
-   # --- Funções auxiliares para a aba Gols em Copas ---
-   if (!exists("traduzir_selecao_gols")) {
-     traduzir_selecao_gols <- function(x) {
-       if (exists("traduzir_selecao", mode = "function")) {
-         return(traduzir_selecao(x))
-       }
-       mapa <- c(
-         "Argentina" = "Argentina",
-         "Australia" = "Austrália",
-         "Austria" = "Áustria",
-         "Belgium" = "Bélgica",
-         "Bolivia" = "Bolívia",
-         "Brazil" = "Brasil",
-         "Bulgaria" = "Bulgária",
-         "Cameroon" = "Camarões",
-         "Canada" = "Canadá",
-         "Chile" = "Chile",
-         "China PR" = "China",
-         "Colombia" = "Colômbia",
-         "Costa Rica" = "Costa Rica",
-         "Croatia" = "Croácia",
-         "Cuba" = "Cuba",
-         "Czechoslovakia" = "Tchecoslováquia",
-         "Denmark" = "Dinamarca",
-         "Ecuador" = "Equador",
-         "Egypt" = "Egito",
-         "England" = "Inglaterra",
-         "France" = "França",
-         "Germany" = "Alemanha",
-         "Germany FR" = "Alemanha Ocidental",
-         "Ghana" = "Gana",
-         "Greece" = "Grécia",
-         "Hungary" = "Hungria",
-         "Iran" = "Irã",
-         "Iraq" = "Iraque",
-         "Ireland" = "Irlanda",
-         "Republic of Ireland" = "Irlanda",
-         "Northern Ireland" = "Irlanda do Norte",
-         "Israel" = "Israel",
-         "Italy" = "Itália",
-         "Ivory Coast" = "Costa do Marfim",
-         "Côte d'Ivoire" = "Costa do Marfim",
-         "Jamaica" = "Jamaica",
-         "Japan" = "Japão",
-         "Mexico" = "México",
-         "Morocco" = "Marrocos",
-         "Netherlands" = "Holanda",
-         "New Zealand" = "Nova Zelândia",
-         "Nigeria" = "Nigéria",
-         "North Korea" = "Coreia do Norte",
-         "Norway" = "Noruega",
-         "Panama" = "Panamá",
-         "Paraguay" = "Paraguai",
-         "Peru" = "Peru",
-         "Poland" = "Polônia",
-         "Portugal" = "Portugal",
-         "Romania" = "Romênia",
-         "Russia" = "Rússia",
-         "Saudi Arabia" = "Arábia Saudita",
-         "Scotland" = "Escócia",
-         "Senegal" = "Senegal",
-         "Serbia" = "Sérvia",
-         "Serbia and Montenegro" = "Sérvia e Montenegro",
-         "Slovakia" = "Eslováquia",
-         "Slovenia" = "Eslovênia",
-         "South Africa" = "África do Sul",
-         "South Korea" = "Coreia do Sul",
-         "Soviet Union" = "União Soviética",
-         "Spain" = "Espanha",
-         "Sweden" = "Suécia",
-         "Switzerland" = "Suíça",
-         "Togo" = "Togo",
-         "Trinidad and Tobago" = "Trinidad e Tobago",
-         "Tunisia" = "Tunísia",
-         "Turkey" = "Turquia",
-         "Ukraine" = "Ucrânia",
-         "United Arab Emirates" = "Emirados Árabes Unidos",
-         "United States" = "Estados Unidos",
-         "USA" = "Estados Unidos",
-         "Uruguay" = "Uruguai",
-         "Wales" = "País de Gales",
-         "Yugoslavia" = "Iugoslávia",
-         "Zaire" = "Zaire"
-       )
-       res <- unname(mapa[x])
-       ifelse(is.na(res) | res == "", x, res)
-     }
-   }
-   
-   traduzir_sede_gols <- function(host_str, ano = NULL) {
-     mapa_sedes <- c(
-       "Uruguay" = "Uruguai",
-       "Italy" = "Itália",
-       "France" = "França",
-       "Brazil" = "Brasil",
-       "Switzerland" = "Suíça",
-       "Sweden" = "Suécia",
-       "Chile" = "Chile",
-       "England" = "Inglaterra",
-       "Mexico" = "México",
-       "Germany" = "Alemanha",
-       "Germany FR" = "Alemanha Ocidental",
-       "Argentina" = "Argentina",
-       "Spain" = "Espanha",
-       "USA" = "Estados Unidos",
-       "United States" = "Estados Unidos",
-       "South Korea" = "Coreia do Sul",
-       "Korea, South" = "Coreia do Sul",
-       "Japan" = "Japão",
-       "South Africa" = "África do Sul",
-       "Russia" = "Rússia",
-       "Qatar" = "Catar"
-     )
-     vapply(seq_along(host_str), function(i) {
-       item <- host_str[i]
-       ano_i <- if (!is.null(ano)) ano[i] else NA
-       if (!is.na(ano_i) && as.numeric(ano_i) == 2002) {
-         return("Coreia do Sul - Japão")
-       }
-       if (is.na(item) || trimws(item) == "") return("")
-       partes <- trimws(unlist(strsplit(item, ",|/|-")))
-       partes <- partes[partes != ""]
-       partes_pt <- ifelse(partes %in% names(mapa_sedes), unname(mapa_sedes[partes]), traduzir_selecao_gols(partes))
-       paste(partes_pt, collapse = " - ")
-     }, character(1))
-   }
-   
-   # 1. Popular lista suspensa "Ano - País-Sede"
-   
-   observe({
-     req(nrow(wc_df) > 0)
-     df_ord <- wc_df %>% dplyr::arrange(dplyr::desc(year))
-     labels_gols <- paste(df_ord$year, "-", traduzir_sede_gols(df_ord$host, df_ord$year))
-     opcoes <- setNames(as.character(df_ord$year), labels_gols)
-     
-     sel <- if (!is.null(input$edicao_gols) && input$edicao_gols %in% opcoes) {
-       input$edicao_gols
-     } else {
-       opcoes[1]
-     }
-     
-     updateSelectInput(
-       session,
-       inputId = "edicao_gols",
-       choices = opcoes,
-       selected = sel
-     )
-   })
-   
-   # 2. Bandeiras da(s) sede(s) por edição selecionada (1930-2022)
-   
-   output$bandeiras_gols_ui <- renderUI({
-     req(input$edicao_gols)
-     ano_sel <- as.numeric(input$edicao_gols)
-     
-     sedes_info <- switch(
-       as.character(ano_sel),
-       "1930" = c("uy" = "Uruguai"),
-       "1934" = c("it" = "Itália"),
-       "1938" = c("fr" = "França"),
-       "1950" = c("br" = "Brasil"),
-       "1954" = c("ch" = "Suíça"),
-       "1958" = c("se" = "Suécia"),
-       "1962" = c("cl" = "Chile"),
-       "1966" = c("gb-eng" = "Inglaterra"),
-       "1970" = c("mx" = "México"),
-       "1974" = c("de" = "Alemanha"),
-       "1978" = c("ar" = "Argentina"),
-       "1982" = c("es" = "Espanha"),
-       "1986" = c("mx" = "México"),
-       "1990" = c("it" = "Itália"),
-       "1994" = c("us" = "Estados Unidos"),
-       "1998" = c("fr" = "França"),
-       "2002" = c("kr" = "Coreia do Sul", "jp" = "Japão"),
-       "2006" = c("de" = "Alemanha"),
-       "2010" = c("za" = "África do Sul"),
-       "2014" = c("br" = "Brasil"),
-       "2018" = c("ru" = "Rússia"),
-       "2022" = c("qa" = "Catar"),
-       setNames(character(0), character(0))
-     )
-     
-     codigos <- names(sedes_info)
-     nomes_pt <- unname(sedes_info)
-     
-     elementos <- mapply(function(cod, nome) {
-       tags$div(
-         class = "d-flex align-items-center gap-2 mb-1",
-         tags$img(
-           src = paste0("https://flagcdn.com/w40/", cod, ".png"),
-           alt = nome,
-           height = "22px",
-           style = "border-radius: 2px; border: 1px solid #dee2e6;"
-         ),
-         tags$span(class = "fw-semibold", nome)
-       )
-     }, codigos, nomes_pt, SIMPLIFY = FALSE)
-     
-     tags$div(class = "mt-2", elementos)
-   })
-   
-   # 3. Partidas da edição selecionada
-   
-   jogos_edicao_gols <- reactive({
-     req(input$edicao_gols)
-     m_df %>%
-       dplyr::filter(year == as.numeric(input$edicao_gols))
-   })
-   
-   # 4. Tabela consolidada de posições, gols e resultados por seleção na edição
-   
-   classificacao_edicao_gols <- reactive({
-     req(input$edicao_gols)
-     ano_sel <- as.numeric(input$edicao_gols)
-     df_j <- jogos_edicao_gols()
-     req(nrow(df_j) > 0)
-     
-     mandantes <- df_j %>%
-       dplyr::transmute(
-         selecao_raw = home_team,
-         gols_pro = as.numeric(home_score),
-         gols_contra = as.numeric(away_score)
-       )
-     
-     visitantes <- df_j %>%
-       dplyr::transmute(
-         selecao_raw = away_team,
-         gols_pro = as.numeric(away_score),
-         gols_contra = as.numeric(home_score)
-       )
-     
-     resumo <- dplyr::bind_rows(mandantes, visitantes) %>%
-       dplyr::filter(!is.na(selecao_raw), trimws(selecao_raw) != "") %>%
-       dplyr::group_by(selecao_raw) %>%
-       dplyr::summarise(
-         jogos = dplyr::n(),
-         gols_marcados = sum(gols_pro, na.rm = TRUE),
-         gols_sofridos = sum(gols_contra, na.rm = TRUE),
-         saldo_gols = gols_marcados - gols_sofridos,
-         vitorias = sum(gols_pro > gols_contra, na.rm = TRUE),
-         empates = sum(gols_pro == gols_contra, na.rm = TRUE),
-         derrotas = sum(gols_pro < gols_contra, na.rm = TRUE),
-         pontos = vitorias * 3 + empates,
-         .groups = "drop"
-       )
-     
-     linha_wc <- wc_df[wc_df$year == ano_sel, , drop = FALSE]
-     podio_rank <- rep(NA_integer_, nrow(resumo))
-     
-     if (nrow(linha_wc) > 0) {
-       if ("winner" %in% names(linha_wc) && !is.na(linha_wc$winner[1])) {
-         podio_rank[resumo$selecao_raw == linha_wc$winner[1]] <- 1L
-       }
-       if ("second" %in% names(linha_wc) && !is.na(linha_wc$second[1])) {
-         podio_rank[resumo$selecao_raw == linha_wc$second[1]] <- 2L
-       }
-       if ("third" %in% names(linha_wc) && !is.na(linha_wc$third[1])) {
-         podio_rank[resumo$selecao_raw == linha_wc$third[1]] <- 3L
-       }
-       if ("fourth" %in% names(linha_wc) && !is.na(linha_wc$fourth[1])) {
-         podio_rank[resumo$selecao_raw == linha_wc$fourth[1]] <- 4L
-       }
-     }
-     
-     resumo %>%
-       dplyr::mutate(
-         podio_rank = podio_rank,
-         selecao_pt = traduzir_selecao_gols(selecao_raw)
-       ) %>%
-       dplyr::arrange(
-         dplyr::desc(!is.na(podio_rank)),
-         dplyr::coalesce(podio_rank, 999L),
-         dplyr::desc(pontos),
-         dplyr::desc(saldo_gols),
-         dplyr::desc(gols_marcados),
-         selecao_pt
-       ) %>%
-       dplyr::mutate(
-         posicao = dplyr::row_number(),
-         posicao_rotulo = paste0(posicao, "º")
-       )
-   })
-   
-   # 5. Atualizar lista clicável de seleções participantes da edição
-   
-   observeEvent(classificacao_edicao_gols(), {
-     df_c <- classificacao_edicao_gols()
-     req(nrow(df_c) > 0)
-     
-     opcoes_sel <- setNames(df_c$selecao_raw, df_c$selecao_pt)
-     sel_atual <- if (!is.null(input$selecao_gols_filtro) && input$selecao_gols_filtro %in% opcoes_sel) {
-       input$selecao_gols_filtro
-     } else {
-       opcoes_sel[1]
-     }
-     
-     updateRadioButtons(
-       session,
-       inputId = "selecao_gols_filtro",
-       choices = opcoes_sel,
-       selected = sel_atual
-     )
-   })
-   
-   # 6. Cards fixos da edição: Total de Gols da Copa e Média de Gols por Jogo
-   
-   output$kpi_total_gols_copa <- renderText({
-     req(input$edicao_gols)
-     ano_sel <- as.numeric(input$edicao_gols)
-     total_gols <- wc_df$goals_scored[wc_df$year == ano_sel][1]
-     req(!is.na(total_gols))
-     format(total_gols, big.mark = ".", decimal.mark = ",")
-   })
-   
-   output$kpi_media_gols_jogo <- renderText({
-     req(input$edicao_gols)
-     ano_sel <- as.numeric(input$edicao_gols)
-     linha_ed <- wc_df[wc_df$year == ano_sel, , drop = FALSE][1, , drop = FALSE]
-     req(nrow(linha_ed) > 0, !is.na(linha_ed$goals_scored), !is.na(linha_ed$games), linha_ed$games > 0)
-     media_jogo <- linha_ed$goals_scored / linha_ed$games
-     format(round(media_jogo, 2), nsmall = 2, decimal.mark = ",")
-   })
-   
-   # 7. Cards filtrados pela seleção clicada na edição
-   
-   selecao_stats_gols <- reactive({
-     req(input$selecao_gols_filtro)
-     df_c <- classificacao_edicao_gols()
-     linha <- df_c %>% dplyr::filter(selecao_raw == input$selecao_gols_filtro)
-     req(nrow(linha) > 0)
-     linha[1, , drop = FALSE]
-   })
-   
-   output$kpi_gols_marcados <- renderText({
-     format(selecao_stats_gols()$gols_marcados, big.mark = ".", decimal.mark = ",")
-   })
-   
-   output$kpi_gols_sofridos <- renderText({
-     format(selecao_stats_gols()$gols_sofridos, big.mark = ".", decimal.mark = ",")
-   })
-   
-   output$kpi_saldo_gols <- renderText({
-     saldo <- selecao_stats_gols()$saldo_gols
-     sinal <- if (saldo > 0) "+" else ""
-     paste0(sinal, format(saldo, big.mark = ".", decimal.mark = ","))
-   })
-   
-   output$kpi_posicao_final <- renderText({
-     selecao_stats_gols()$posicao_rotulo
-   })
-   
-   # 8. Tabela filtrada pela edição: posição (1.º ao último), seleção, vitórias, derrotas
-   
-   output$tabela_posicoes_edicao <- renderTable({
-     df_c <- classificacao_edicao_gols()
-     data.frame(
-       `Posição` = df_c$posicao_rotulo,
-       `Seleção` = df_c$selecao_pt,
-       `Vitórias` = df_c$vitorias,
-       `Derrotas` = df_c$derrotas,
-       check.names = FALSE
-     )
-   }, striped = TRUE, hover = TRUE, spacing = "xs", align = "c", width = "100%")
-   
+  # Aba 3 - Desempenho das seleções por copa
+  
+  # --- Funções auxiliares para a aba Gols em Copas ---
+  if (!exists("traduzir_selecao_gols")) {
+    traduzir_selecao_gols <- function(x) {
+      if (exists("traduzir_selecao", mode = "function")) {
+        return(traduzir_selecao(x))
+      }
+      mapa <- c(
+        "Argentina" = "Argentina",
+        "Australia" = "Austrália",
+        "Austria" = "Áustria",
+        "Belgium" = "Bélgica",
+        "Bolivia" = "Bolívia",
+        "Brazil" = "Brasil",
+        "Bulgaria" = "Bulgária",
+        "Cameroon" = "Camarões",
+        "Canada" = "Canadá",
+        "Chile" = "Chile",
+        "China PR" = "China",
+        "Colombia" = "Colômbia",
+        "Costa Rica" = "Costa Rica",
+        "Croatia" = "Croácia",
+        "Cuba" = "Cuba",
+        "Czechoslovakia" = "Tchecoslováquia",
+        "Denmark" = "Dinamarca",
+        "Ecuador" = "Equador",
+        "Egypt" = "Egito",
+        "England" = "Inglaterra",
+        "France" = "França",
+        "Germany" = "Alemanha",
+        "Germany FR" = "Alemanha Ocidental",
+        "Ghana" = "Gana",
+        "Greece" = "Grécia",
+        "Hungary" = "Hungria",
+        "Iran" = "Irã",
+        "Iraq" = "Iraque",
+        "Ireland" = "Irlanda",
+        "Republic of Ireland" = "Irlanda",
+        "Northern Ireland" = "Irlanda do Norte",
+        "Israel" = "Israel",
+        "Italy" = "Itália",
+        "Ivory Coast" = "Costa do Marfim",
+        "Côte d'Ivoire" = "Costa do Marfim",
+        "Jamaica" = "Jamaica",
+        "Japan" = "Japão",
+        "Mexico" = "México",
+        "Morocco" = "Marrocos",
+        "Netherlands" = "Holanda",
+        "New Zealand" = "Nova Zelândia",
+        "Nigeria" = "Nigéria",
+        "North Korea" = "Coreia do Norte",
+        "Norway" = "Noruega",
+        "Panama" = "Panamá",
+        "Paraguay" = "Paraguai",
+        "Peru" = "Peru",
+        "Poland" = "Polônia",
+        "Portugal" = "Portugal",
+        "Romania" = "Romênia",
+        "Russia" = "Rússia",
+        "Saudi Arabia" = "Arábia Saudita",
+        "Scotland" = "Escócia",
+        "Senegal" = "Senegal",
+        "Serbia" = "Sérvia",
+        "Serbia and Montenegro" = "Sérvia e Montenegro",
+        "Slovakia" = "Eslováquia",
+        "Slovenia" = "Eslovênia",
+        "South Africa" = "África do Sul",
+        "South Korea" = "Coreia do Sul",
+        "Soviet Union" = "União Soviética",
+        "Spain" = "Espanha",
+        "Sweden" = "Suécia",
+        "Switzerland" = "Suíça",
+        "Togo" = "Togo",
+        "Trinidad and Tobago" = "Trinidad e Tobago",
+        "Tunisia" = "Tunísia",
+        "Turkey" = "Turquia",
+        "Ukraine" = "Ucrânia",
+        "United Arab Emirates" = "Emirados Árabes Unidos",
+        "United States" = "Estados Unidos",
+        "USA" = "Estados Unidos",
+        "Uruguay" = "Uruguai",
+        "Wales" = "País de Gales",
+        "Yugoslavia" = "Iugoslávia",
+        "Zaire" = "Zaire"
+      )
+      res <- unname(mapa[x])
+      ifelse(is.na(res) | res == "", x, res)
+    }
+  }
+  
+  traduzir_sede_gols <- function(host_str, ano = NULL) {
+    mapa_sedes <- c(
+      "Uruguay" = "Uruguai",
+      "Italy" = "Itália",
+      "France" = "França",
+      "Brazil" = "Brasil",
+      "Switzerland" = "Suíça",
+      "Sweden" = "Suécia",
+      "Chile" = "Chile",
+      "England" = "Inglaterra",
+      "Mexico" = "México",
+      "Germany" = "Alemanha",
+      "Germany FR" = "Alemanha Ocidental",
+      "Argentina" = "Argentina",
+      "Spain" = "Espanha",
+      "USA" = "Estados Unidos",
+      "United States" = "Estados Unidos",
+      "South Korea" = "Coreia do Sul",
+      "Korea, South" = "Coreia do Sul",
+      "Japan" = "Japão",
+      "South Africa" = "África do Sul",
+      "Russia" = "Rússia",
+      "Qatar" = "Catar"
+    )
+    vapply(seq_along(host_str), function(i) {
+      item <- host_str[i]
+      ano_i <- if (!is.null(ano)) ano[i] else NA
+      if (!is.na(ano_i) && as.numeric(ano_i) == 2002) {
+        return("Coreia do Sul - Japão")
+      }
+      if (is.na(item) || trimws(item) == "") return("")
+      partes <- trimws(unlist(strsplit(item, ",|/|-")))
+      partes <- partes[partes != ""]
+      partes_pt <- ifelse(partes %in% names(mapa_sedes), unname(mapa_sedes[partes]), traduzir_selecao_gols(partes))
+      paste(partes_pt, collapse = " - ")
+    }, character(1))
+  }
+  
+  # 1. Popular lista suspensa "Ano - País-Sede"
+  
+  observe({
+    req(nrow(wc_df) > 0)
+    df_ord <- wc_df %>% dplyr::arrange(dplyr::desc(year))
+    labels_gols <- paste(df_ord$year, "-", traduzir_sede_gols(df_ord$host, df_ord$year))
+    opcoes <- setNames(as.character(df_ord$year), labels_gols)
+    
+    sel <- if (!is.null(input$edicao_gols) && input$edicao_gols %in% opcoes) {
+      input$edicao_gols
+    } else {
+      opcoes[1]
+    }
+    
+    updateSelectInput(
+      session,
+      inputId = "edicao_gols",
+      choices = opcoes,
+      selected = sel
+    )
+  })
+  
+  # 2. Bandeiras da(s) sede(s) por edição selecionada (1930-2022)
+  
+  output$bandeiras_gols_ui <- renderUI({
+    req(input$edicao_gols)
+    ano_sel <- as.numeric(input$edicao_gols)
+    
+    sedes_info <- switch(
+      as.character(ano_sel),
+      "1930" = c("uy" = "Uruguai"),
+      "1934" = c("it" = "Itália"),
+      "1938" = c("fr" = "França"),
+      "1950" = c("br" = "Brasil"),
+      "1954" = c("ch" = "Suíça"),
+      "1958" = c("se" = "Suécia"),
+      "1962" = c("cl" = "Chile"),
+      "1966" = c("gb-eng" = "Inglaterra"),
+      "1970" = c("mx" = "México"),
+      "1974" = c("de" = "Alemanha"),
+      "1978" = c("ar" = "Argentina"),
+      "1982" = c("es" = "Espanha"),
+      "1986" = c("mx" = "México"),
+      "1990" = c("it" = "Itália"),
+      "1994" = c("us" = "Estados Unidos"),
+      "1998" = c("fr" = "França"),
+      "2002" = c("kr" = "Coreia do Sul", "jp" = "Japão"),
+      "2006" = c("de" = "Alemanha"),
+      "2010" = c("za" = "África do Sul"),
+      "2014" = c("br" = "Brasil"),
+      "2018" = c("ru" = "Rússia"),
+      "2022" = c("qa" = "Catar"),
+      setNames(character(0), character(0))
+    )
+    
+    codigos <- names(sedes_info)
+    nomes_pt <- unname(sedes_info)
+    
+    elementos <- mapply(function(cod, nome) {
+      tags$div(
+        class = "d-flex align-items-center gap-2 mb-1",
+        tags$img(
+          src = paste0("https://flagcdn.com/w40/", cod, ".png"),
+          alt = nome,
+          height = "22px",
+          style = "border-radius: 2px; border: 1px solid #dee2e6;"
+        ),
+        tags$span(class = "fw-semibold", nome)
+      )
+    }, codigos, nomes_pt, SIMPLIFY = FALSE)
+    
+    tags$div(class = "mt-2", elementos)
+  })
+  
+  # 3. Partidas da edição selecionada
+  
+  jogos_edicao_gols <- reactive({
+    req(input$edicao_gols)
+    m_df %>%
+      dplyr::filter(year == as.numeric(input$edicao_gols))
+  })
+  
+  # 4. Tabela consolidada de posições, gols e resultados por seleção na edição
+  
+  classificacao_edicao_gols <- reactive({
+    req(input$edicao_gols)
+    ano_sel <- as.numeric(input$edicao_gols)
+    df_j <- jogos_edicao_gols()
+    req(nrow(df_j) > 0)
+    
+    mandantes <- df_j %>%
+      dplyr::transmute(
+        selecao_raw = home_team,
+        gols_pro = as.numeric(home_score),
+        gols_contra = as.numeric(away_score)
+      )
+    
+    visitantes <- df_j %>%
+      dplyr::transmute(
+        selecao_raw = away_team,
+        gols_pro = as.numeric(away_score),
+        gols_contra = as.numeric(home_score)
+      )
+    
+    resumo <- dplyr::bind_rows(mandantes, visitantes) %>%
+      dplyr::filter(!is.na(selecao_raw), trimws(selecao_raw) != "") %>%
+      dplyr::group_by(selecao_raw) %>%
+      dplyr::summarise(
+        jogos = dplyr::n(),
+        gols_marcados = sum(gols_pro, na.rm = TRUE),
+        gols_sofridos = sum(gols_contra, na.rm = TRUE),
+        saldo_gols = gols_marcados - gols_sofridos,
+        vitorias = sum(gols_pro > gols_contra, na.rm = TRUE),
+        empates = sum(gols_pro == gols_contra, na.rm = TRUE),
+        derrotas = sum(gols_pro < gols_contra, na.rm = TRUE),
+        pontos = vitorias * 3 + empates,
+        .groups = "drop"
+      )
+    
+    linha_wc <- wc_df[wc_df$year == ano_sel, , drop = FALSE]
+    podio_rank <- rep(NA_integer_, nrow(resumo))
+    
+    if (nrow(linha_wc) > 0) {
+      if ("winner" %in% names(linha_wc) && !is.na(linha_wc$winner[1])) {
+        podio_rank[resumo$selecao_raw == linha_wc$winner[1]] <- 1L
+      }
+      if ("second" %in% names(linha_wc) && !is.na(linha_wc$second[1])) {
+        podio_rank[resumo$selecao_raw == linha_wc$second[1]] <- 2L
+      }
+      if ("third" %in% names(linha_wc) && !is.na(linha_wc$third[1])) {
+        podio_rank[resumo$selecao_raw == linha_wc$third[1]] <- 3L
+      }
+      if ("fourth" %in% names(linha_wc) && !is.na(linha_wc$fourth[1])) {
+        podio_rank[resumo$selecao_raw == linha_wc$fourth[1]] <- 4L
+      }
+    }
+    
+    resumo %>%
+      dplyr::mutate(
+        podio_rank = podio_rank,
+        selecao_pt = traduzir_selecao_gols(selecao_raw)
+      ) %>%
+      dplyr::arrange(
+        dplyr::desc(!is.na(podio_rank)),
+        dplyr::coalesce(podio_rank, 999L),
+        dplyr::desc(pontos),
+        dplyr::desc(saldo_gols),
+        dplyr::desc(gols_marcados),
+        selecao_pt
+      ) %>%
+      dplyr::mutate(
+        posicao = dplyr::row_number(),
+        posicao_rotulo = paste0(posicao, "º")
+      )
+  })
+  
+  # 5. Atualizar lista clicável de seleções participantes da edição
+  
+  observeEvent(classificacao_edicao_gols(), {
+    df_c <- classificacao_edicao_gols()
+    req(nrow(df_c) > 0)
+    
+    opcoes_sel <- setNames(df_c$selecao_raw, df_c$selecao_pt)
+    sel_atual <- if (!is.null(input$selecao_gols_filtro) && input$selecao_gols_filtro %in% opcoes_sel) {
+      input$selecao_gols_filtro
+    } else {
+      opcoes_sel[1]
+    }
+    
+    updateRadioButtons(
+      session,
+      inputId = "selecao_gols_filtro",
+      choices = opcoes_sel,
+      selected = sel_atual
+    )
+  })
+  
+  # 6. Cards fixos da edição: Total de Gols da Copa e Média de Gols por Jogo
+  
+  output$kpi_total_gols_copa <- renderText({
+    req(input$edicao_gols)
+    ano_sel <- as.numeric(input$edicao_gols)
+    total_gols <- wc_df$goals_scored[wc_df$year == ano_sel][1]
+    req(!is.na(total_gols))
+    format(total_gols, big.mark = ".", decimal.mark = ",")
+  })
+  
+  output$kpi_media_gols_jogo <- renderText({
+    req(input$edicao_gols)
+    ano_sel <- as.numeric(input$edicao_gols)
+    linha_ed <- wc_df[wc_df$year == ano_sel, , drop = FALSE][1, , drop = FALSE]
+    req(nrow(linha_ed) > 0, !is.na(linha_ed$goals_scored), !is.na(linha_ed$games), linha_ed$games > 0)
+    media_jogo <- linha_ed$goals_scored / linha_ed$games
+    format(round(media_jogo, 2), nsmall = 2, decimal.mark = ",")
+  })
+  
+  # 7. Cards filtrados pela seleção clicada na edição
+  
+  selecao_stats_gols <- reactive({
+    req(input$selecao_gols_filtro)
+    df_c <- classificacao_edicao_gols()
+    linha <- df_c %>% dplyr::filter(selecao_raw == input$selecao_gols_filtro)
+    req(nrow(linha) > 0)
+    linha[1, , drop = FALSE]
+  })
+  
+  output$kpi_gols_marcados <- renderText({
+    format(selecao_stats_gols()$gols_marcados, big.mark = ".", decimal.mark = ",")
+  })
+  
+  output$kpi_gols_sofridos <- renderText({
+    format(selecao_stats_gols()$gols_sofridos, big.mark = ".", decimal.mark = ",")
+  })
+  
+  output$kpi_saldo_gols <- renderText({
+    saldo <- selecao_stats_gols()$saldo_gols
+    sinal <- if (saldo > 0) "+" else ""
+    paste0(sinal, format(saldo, big.mark = ".", decimal.mark = ","))
+  })
+  
+  output$kpi_posicao_final <- renderText({
+    selecao_stats_gols()$posicao_rotulo
+  })
+  
+  # 8. Tabela filtrada pela edição: posição (1.º ao último), seleção, vitórias, derrotas
+  
+  output$tabela_posicoes_edicao <- renderTable({
+    df_c <- classificacao_edicao_gols()
+    data.frame(
+      `Posição` = df_c$posicao_rotulo,
+      `Seleção` = df_c$selecao_pt,
+      `Vitórias` = df_c$vitorias,
+      `Derrotas` = df_c$derrotas,
+      check.names = FALSE
+    )
+  }, striped = TRUE, hover = TRUE, spacing = "xs", align = "c", width = "100%")
+  
 }
 
 shinyApp(ui = ui, server = server)
