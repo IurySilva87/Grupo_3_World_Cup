@@ -14,6 +14,9 @@ source("code/modulos/desempenho_selecao.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/sedes_jogos.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/gols_copas.R", local = TRUE, encoding = "UTF-8")
 
+source("code/aba_utils.R", local = TRUE, encoding = "UTF-8")
+source("code/aba_rivais.R", local = TRUE, encoding = "UTF-8")
+
 # O caminho explícito também atende ao atalho em code/arquivo_shiny.R.
 pasta_bandeiras <- normalizePath("www/bandeiras", mustWork = TRUE)
 addResourcePath("copas-bandeiras", pasta_bandeiras)
@@ -24,13 +27,15 @@ ui <- page_navbar(
   theme = bs_theme(version = 5, bootswatch = "flatly"),
   desempenho_selecao_ui("desempenho", dados$wcmatches),
   sedes_jogos_ui("sedes"),
-  gols_copas_ui("gols", dados$wcmatches)
+  gols_copas_ui("gols", dados$wcmatches),
+  nav_panel("Carrasco e freguês", rivaisUI("rivais"))
 )
 
 server <- function(input, output, session) {
   desempenho_selecao_server("desempenho", dados$worldcups, dados$wcmatches, pasta_bandeiras)
   sedes_jogos_server("sedes", dados$worldcups, dados$wcmatches)
   gols_copas_server("gols", dados$worldcups, dados$wcmatches)
+  rivaisServer("rivais", dados$wcmatches, traduzir_selecao, traduzir_fase)
 }
 
 shinyApp(ui = ui, server = server)
