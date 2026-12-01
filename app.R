@@ -16,6 +16,7 @@ source("code/modulos/gols_copas.R", local = TRUE, encoding = "UTF-8")
 
 source("code/aba_utils.R", local = TRUE, encoding = "UTF-8")
 source("code/aba_rivais.R", local = TRUE, encoding = "UTF-8")
+source("code/aba_elo.R", local = TRUE, encoding = "UTF-8")
 
 # O caminho explícito também atende ao atalho em code/arquivo_shiny.R.
 pasta_bandeiras <- normalizePath("www/bandeiras", mustWork = TRUE)
@@ -28,7 +29,8 @@ ui <- page_navbar(
   desempenho_selecao_ui("desempenho", dados$wcmatches),
   sedes_jogos_ui("sedes"),
   gols_copas_ui("gols", dados$wcmatches),
-  nav_panel("Carrasco e freguês", rivaisUI("rivais"))
+  nav_panel("Carrasco e freguês", rivaisUI("rivais")),
+  nav_panel("Ranking Elo e Glicko-2", eloUI("elo"))
 )
 
 server <- function(input, output, session) {
@@ -36,6 +38,7 @@ server <- function(input, output, session) {
   sedes_jogos_server("sedes", dados$worldcups, dados$wcmatches)
   gols_copas_server("gols", dados$worldcups, dados$wcmatches)
   rivaisServer("rivais", dados$wcmatches, traduzir_selecao, traduzir_fase)
+  eloServer("elo", dados$wcmatches, traduzir_selecao, traduzir_fase)
 }
 
 shinyApp(ui = ui, server = server)
