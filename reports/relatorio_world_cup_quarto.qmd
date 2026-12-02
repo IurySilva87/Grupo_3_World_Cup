@@ -1,36 +1,68 @@
 ---
-title: "Título do Trabalho: Uma Análise Estatística de [Tema]"
-subtitle: "CE302 — Elementos de Programação para Estatística"
+title: "Copas do Mundo de futebol masculino (1930–2018)"
+subtitle: "Universidade Federal do Paraná (UFPR) · Curso de Estatística e Ciência de Dados · CE302 A ELEMENTOS DE PROGRAMAÇÃO PARA ESTATÍSTICA"
 author:
-  - name: "Nome do Aluno 1"
-    affiliation: "Departamento de Estatística, UFPR"
-  - name: "Nome do Aluno 2"
-    affiliation: "Departamento de Estatística, UFPR"
-  - name: "Nome do Aluno 3"
-    affiliation: "Departamento de Estatística, UFPR"
-date: today
+  - name: "Iury Luiz da Silva"
+    affiliation: "Departamento de Estatística, Universidade Federal do Paraná"
+  - name: "Giuseppe de Andrade Brandalise"
+    affiliation: "Departamento de Estatística, Universidade Federal do Paraná"
+  - name: "João Victor Lopes"
+    affiliation: "Departamento de Estatística, Universidade Federal do Paraná"
+  - name: "Coutinho João Mataca"
+    affiliation: "Departamento de Estatística, Universidade Federal do Paraná"
+  - name: "Arthur Pacheco Raposo"
+    affiliation: "Departamento de Estatística, Universidade Federal do Paraná"
+date: 2026-12-02
 date-format: "DD/MM/YYYY"
-lang: pt
+lang: pt-BR
+abstract-title: Resumo
+abstract: |
+  O trabalho analisou gols, placares, público e desempenho das seleções nas Copas do Mundo masculinas de 1930 a 2018. Foram utilizadas duas tabelas do projeto, com 21 edições e 900 partidas, após 100 correções e padronizações documentadas. Foram calculados totais, médias, medianas, quartis, frequências e correlações de Pearson. A maior média de gols por partida ocorreu em 1954 e a menor, em 1990. A edição de 1994 registrou o maior público total e médio. O Brasil liderou em títulos, gols marcados e participações, enquanto a Alemanha disputou o maior número de finais. O grupo apresentou os resultados em um painel interativo desenvolvido em R com Shiny e em um relatório reproduzível elaborado em Quarto.
+
+  **Palavras-chave:** Copa do Mundo; análise exploratória; qualidade de dados; gols; público.
+engine: knitr
 format:
   html:
     toc: true
     toc-title: "Sumário"
-    toc-depth: 3
+    toc-depth: 2
     number-sections: true
     theme: cosmo
     code-fold: true
-    code-summary: "Ver código"
-    fig-cap-location: bottom
+    code-summary: "Ver código R"
+    fig-cap-location: top
     tbl-cap-location: top
     embed-resources: true
   pdf:
+    echo: false
+    pdf-engine: xelatex
+    linkcolor: black
+    citecolor: black
+    urlcolor: black
+    include-in-header:
+      text: |
+        \usepackage{etoolbox}
+        \KOMAoptions{abstract=true}
+        \AtBeginDocument{\renewcommand{\abstractname}{Resumo}}
+        \AtBeginEnvironment{CSLReferences}{\setstretch{1}\raggedright}
+        \BeforeBeginEnvironment{longtable}{\begingroup\small\setstretch{1}}
+        \AfterEndEnvironment{longtable}{\endgroup}
+    documentclass: scrartcl
+    papersize: a4
+    fontsize: 12pt
+    linestretch: 1.5
+    geometry: [top=3cm, left=3cm, bottom=2cm, right=2cm]
     toc: true
     toc-title: "Sumário"
+    toc-depth: 1
     number-sections: true
-    fig-cap-location: bottom
+    fig-pos: H
+    fig-cap-location: top
     tbl-cap-location: top
 bibliography: referencias.bib
-csl: https://raw.githubusercontent.com/citation-style-language/styles/master/associacao-brasileira-de-normas-tecnicas.csl 
+csl: abnt.csl
+reference-section-title: Referências
+link-citations: true
 execute:
   echo: true
   warning: false
@@ -41,279 +73,344 @@ execute:
 ```{r}
 #| label: setup
 #| include: false
-
-# Pacotes necessários
-library(tidyverse)
-library(knitr)
-library(kableExtra)
-library(ggplot2)
-library(scales)
-
-# Configurações globais de gráficos
-theme_set(theme_minimal(base_size = 12))
-
-# Semente para reprodutibilidade
-set.seed(42)
+pasta <- "data/conferencia"
+if (!dir.exists(pasta)) pasta <- "../data/conferencia"
+ler <- function(nome, ...) {
+  read.csv(file.path(pasta, nome), fileEncoding = "UTF-8", ...)
+}
+partidas <- ler("wcmatches_corrigido.csv")
+edicoes <- ler("worldcups_corrigido.csv")
+auditoria <- ler("registro_correcoes_copas.csv", colClasses = "character",
+                 na.strings = NULL, check.names = FALSE)
+partidas$gols <- partidas$home_score + partidas$away_score
+controle <- aggregate(gols ~ year, data = partidas, FUN = sum)
+ordem <- match(edicoes$year, controle$year)
+stopifnot(!anyNA(ordem), !anyDuplicated(edicoes$year),
+          all(edicoes$goals_scored == controle$gols[ordem]),
+          all(edicoes$games == as.integer(table(partidas$year)[as.character(edicoes$year)])))
+edicoes$media_gols <- edicoes$goals_scored / edicoes$games
+edicoes$media_publico <- edicoes$attendance / edicoes$games
+partidas$fase <- ifelse(partidas$stage == "Final Round", "Quadrangular final",
+                        ifelse(startsWith(partidas$stage, "Group"), "Grupos", "Mata-mata"))
+condicao <- partidas$win_conditions
+condicao[is.na(condicao)] <- ""
+aet <- grepl("AET", condicao, fixed = TRUE)
+penaltis <- grepl("penalt", condicao, ignore.case = TRUE)
+empate_prorrogacao <- grepl("Draw after extra time", condicao, fixed = TRUE)
+placares <- with(partidas, paste(pmax(home_score, away_score), pmin(home_score, away_score), sep = " × "))
+numero <- function(x, casas = 0L) {
+  formatC(x, format = "f", digits = casas, big.mark = ".", decimal.mark = ",")
+}
+tabela <- function(x, ...) knitr::kable(x, align = c("l", rep("r", ncol(x) - 1L)), ...)
 ```
-
----
-
-
 
 # Introdução {#sec-intro}
 
-[**Instrução**: Contextualize o tema escolhido, apresente o problema de pesquisa e enuncie os 
-objetivos da análise. O leitor deve entender *por que* o tema é relevante e *o que* será investigado.]
+A Copa do Mundo de futebol masculino é a principal competição internacional entre seleções nacionais. A *Fédération Internationale de Football Association* (FIFA) organizou a primeira edição em 1930, no Uruguai. O torneio seguiu um ciclo de quatro anos, com interrupções durante a Segunda Guerra Mundial, e foi ampliado para 48 seleções em 2026 [@fifaevolucao]. Sua importância ultrapassa o esporte. O torneio atrai audiência internacional, movimenta o turismo e a infraestrutura das sedes e suscita debates geopolíticos. A competição reúne torcedores de diferentes culturas, mobiliza identidades nacionais e projeta jogadores internacionalmente.
 
-[Exemplo de parágrafo introdutório:]
+Nesse sentido, @marques-junior2012 estudou a evolução dos gols e jogos de 1930 a 2010, e @marques-junior2015 comparou indicadores das quatro melhores seleções de 2014. A revisão de @sarmento2014 destacou a importância de explicitar como as variáveis foram definidas e de considerar o contexto competitivo ao interpretar os resultados.
 
-A análise de [**tema**] representa um campo de grande relevância em [**área de aplicação**]. 
-Compreender os padrões e tendências presentes nesses dados permite [**benefício ou insight esperado**]. 
-Neste contexto, o presente trabalho propõe uma análise estatística exploratória e inferencial 
-de [**descrição do conjunto de dados**], com o objetivo de [**objetivo geral**].
+Portanto, dada a importância desta competição como evento global, este trabalho investigou como gols, placares, desempenho das seleções e público variaram nas 21 edições de 1930 a 2018. A análise considerou o número de partidas, a fase da competição e a condição de anfitrião. O grupo apresentou os resultados em um [painel Shiny](https://o8fmcv-iury-silva.shinyapps.io/grupo3-world-cup/), que reúne filtros para explorar essas comparações.
 
-Os objetivos específicos desta análise são:
+# Materiais e métodos {#sec-metodos}
 
-- Descrever as características principais do conjunto de dados por meio de estatísticas descritivas;
-- Identificar padrões e relações entre as variáveis de interesse;
-- [Adicione objetivos específicos relevantes ao seu tema].
+## Base de dados e conferência das informações {#sec-base}
 
-Este relatório está organizado da seguinte forma: a @sec-metodos descreve os dados e métodos 
-utilizados; a @sec-resultados apresenta os resultados e discussões; e a @sec-conclusao sintetiza 
-os principais achados.
+O relatório e o projeto usaram os arquivos de edições (`worldcups.csv`) e partidas (`wcmatches.csv`) publicados pelo TidyTuesday em 29 de novembro de 2022. O grupo fixou a revisão da fonte no repositório para permitir a reprodução dos cálculos [@tidytuesday2022]. A unidade de observação foi a edição na primeira tabela e a partida na segunda. A base de partidas registrou data, sede, fase, seleções, placar e, quando disponível, a forma de decisão. A tabela de edições informou os quatro primeiros colocados, o número de participantes e o público acumulado.
 
-# Materiais e Métodos {#sec-metodos}
+O projeto preservou os arquivos originais. A função `preparar_dados_copas()` identificou as edições e partidas pelo registro de correções, verificou os valores originais e aplicou os ajustes em memória. O relatório utilizou as tabelas corrigidas, exportadas no formato *Comma-Separated Values* (CSV), e verificou a concordância entre os totais de partidas e gols por edição. O registro de conferência documentou o valor original, o valor adotado, a justificativa e a fonte de cada ajuste [@grupocopas2026].
 
-## Conjunto de Dados
+A conferência consultou a FIFA, a *Rec.Sport.Soccer Statistics Foundation* (RSSSF) e a *International Federation of Football History and Statistics* (IFFHS) para verificar informações históricas das Copas [@rsssf; @rsssf2014; @iffhs; @grupocopas2026]. A base da Federação Alemã de Futebol (*Deutscher Fußball-Bund*, DFB) auxiliou a conferência de 2006 [@dfb2006]. O material da Universidade Stanford auxiliou a identificação da sede de partidas de 1994 [@stanford]. A revisão da série histórica de público consultou o Data Explained e o registro de conferência do projeto [@dataexplained; @grupocopas2026].
 
-[Descreva a origem, o contexto de coleta e as características gerais dos dados.]
+## Correções e padronizações
+
+O registro de conferência documentou `r nrow(auditoria)` correções e padronizações nos dados de edições e partidas. O grupo comparou os registros da base com informações da FIFA, estatísticas da IFFHS e as demais fontes identificadas na @sec-base, conforme o dado analisado. Uma mesma partida pôde receber mais de um ajuste, como a revisão simultânea do nome de uma seleção nas colunas de adversário e de perdedor. A @tbl-tipos apresentou a distribuição dos ajustes por tipo.
 
 ```{r}
-#| label: carrega-dados
-#| echo: true
-
-# SUBSTITUA pelo carregamento dos seus dados reais
-# Exemplo com dados embutidos do R:
-dados <- datasets::mtcars |>
-  as_tibble(rownames = "modelo") |>
-  rename(
-    consumo_mpg    = mpg,
-    cilindros      = cyl,
-    cilindrada     = disp,
-    potencia_hp    = hp,
-    relacao_eixo   = drat,
-    peso_ton       = wt,
-    tempo_quarto   = qsec,
-    motor_vs       = vs,
-    transmissao    = am,
-    marchas        = gear,
-    carburadores   = carb
-  )
-
-# Visão geral
-glimpse(dados)
+#| label: tbl-tipos
+#| tbl-cap: "Alterações documentadas por tipo"
+#| results: asis
+tipos <- sort(table(auditoria$tipo), decreasing = TRUE)
+tabela(data.frame(Tipo = names(tipos), Alterações = as.integer(tipos)))
 ```
+
+Fonte: elaboração própria com os dados corrigidos do projeto.
+
+A seguir, indicam-se algumas inconsistências da base de dados disponibilizada pelo TidyTuesday que precisaram ser corrigidas após a confrontação dos registros com as informações oficiais da FIFA e com as demais fontes de conferência citadas na @sec-base. O apêndice reuniu o registro completo das correções e padronizações.
+
+- **Curitiba em 2014.** A base original atribuía cinco partidas à cidade. Austrália × Países Baixos ocorreu no Beira-Rio, em Porto Alegre. Após a correção, Curitiba ficou com quatro partidas: Irã × Nigéria, Honduras × Equador, Austrália × Espanha e Argélia × Rússia [@rsssf2014; @grupocopas2026].
+- **Identificação histórica.** A Alemanha Ocidental foi identificada como anfitriã de 1974 na tabela de edições e nos registros de 38 partidas. As Índias Orientais Neerlandesas substituíram a identificação incorreta do adversário da Hungria em 1938. O registro identificou a República Federal da Iugoslávia em 1998 e Sérvia e Montenegro em 2006 nos jogos antes atribuídos genericamente à Sérvia [@iffhs; @dfb2006; @grupocopas2026].
+- **Localização dos estádios.** O projeto padronizou a localização física dos estádios em seis partidas de 1994, de Palo Alto para Stanford, em seis de 2010, de Rustenburg para Phokeng, e em cinco de 2014, de Recife para São Lourenço da Mata [@stanford; @grupocopas2026].
+- **Fase e forma de decisão.** Suíça × Coreia do Sul foi associada ao Grupo G, e Ucrânia × Tunísia ao Grupo H em 2006. O registro completou seis indicações de empate após a prorrogação, quatro delas com necessidade de jogo de desempate. Também padronizou dois rótulos de fase e três textos de placares de pênaltis [@dfb2006; @grupocopas2026].
+- **Público.** Foram revisados os totais de 20 edições. Para 2014, o total passou de 3.441.450 para 3.429.873, equivalente a aproximadamente 53.592 entradas por partida. O apêndice reuniu os valores originais e os adotados [@dataexplained; @grupocopas2026].
+
+## Procedimentos de análise
+
+### Gols e placares
+
+Na aba **3. Gols em Copas**, o total de gols de cada partida foi calculado pela soma dos gols das duas seleções, incluindo a prorrogação quando disputada. As cobranças da disputa por pênaltis ficaram fora da contagem. A análise por edição usou a abordagem descritiva de totais e médias adotada por @marques-junior2012 e apresentou também a mediana e os quartis.
+
+$$
+\text{Média de gols da edição} =
+\frac{\text{Total de gols da edição}}{\text{Número de partidas da edição}}.
+$$
+
+Os bigodes do diagrama de caixa (*boxplot*) foram limitados à observação mais extrema dentro de 1,5 vez a amplitude interquartil a partir de cada borda da caixa [@rboxplot]. Para comparar placares, o grupo registrou primeiro o maior número de gols. Assim, $0\times1$ e $1\times0$ foram agrupados na mesma categoria. O percentual de cada placar foi calculado como $100n_p/N$, em que $n_p$ foi o número de ocorrências daquele placar e $N$ foi o total de partidas no recorte.
+
+### Fases e resultados
+
+A aba **6. Seleções e jogos por edição** apresentou o número de seleções participantes, o total de partidas e os jogos disputados pelo campeão. A aba **7. Prorrogação e pênaltis** apresentou contagens separadas de partidas decididas na prorrogação e na disputa por pênaltis. O relatório contabilizou também os empates após prorrogação em uma categoria própria.
+
+Na comparação descritiva por fase, a média foi calculada pela divisão de todos os gols de cada categoria pelo respectivo número de partidas. A análise agrupou os jogos em fase de grupos, mata-mata e quadrangular final de 1950, de acordo com os registros do projeto. As fases adicionais disputadas em grupos foram incluídas na categoria de grupos. Os jogos de desempate foram contabilizados como partidas distintas [@grupocopas2026].
+
+### Seleções, sedes e público
+
+Na aba **1. Desempenho por seleção**, foram contabilizados os gols marcados e sofridos. O saldo correspondeu à diferença entre esses totais. Para comparar participações no relatório, cada seleção foi contada uma vez por edição disputada. Foi aplicado o critério da aba **9. Campeões e finais**, que reuniu os registros da Alemanha Ocidental e da Alemanha. Os títulos vieram da tabela de edições. As finais disputadas e perdidas foram contadas com base nas partidas registradas como finais. A tabela histórica da aba **9** também mostrou o jogo decisivo do quadrangular de 1950.
+
+Na aba **2. Sedes e jogos**, o total por cidade-sede correspondeu ao número de partidas atribuídas àquela cidade. Em **Campeões e finais**, a colocação do anfitrião foi comparada com sua melhor colocação em uma edição disputada fora de casa. O estudo de @silva2008, sobre vantagem de jogar em casa em ligas nacionais, contextualizou essa comparação descritiva de colocações.
+
+Na aba **10. Público nas Copas**, o público médio por partida correspondeu ao público acumulado da edição dividido por seu número de jogos. No relatório, cada edição foi uma observação nas correlações de Pearson entre número de jogos, número de cidades-sede distintas, público total e público médio. Para dois indicadores $x$ e $y$, usou-se $r=\operatorname{cov}(x,y)/(s_x s_y)$, em que $s_x$ e $s_y$ foram os respectivos desvios-padrão [@rcor].
+
+### Confrontos, estreias e classificações por desempenho
+
+Na aba **4. Carrasco e freguês**, o retrospecto contra cada adversário foi resumido pelo saldo de vitórias ($V-D$), pelo saldo de gols e pelo aproveitamento ($100(3V+E)/(3J)$), em que $V$, $D$, $E$ e $J$ foram, respectivamente, vitórias, derrotas, empates e partidas. Na aba **8. Estreias em Copas**, a estreia correspondeu ao primeiro ano em que a seleção apareceu na base. O relatório contou as edições posteriores para identificar quais seleções disputaram apenas uma Copa.
+
+Na aba **5. Elo e Glicko-2**, o grupo implementou uma adaptação ao futebol do sistema descrito por @elo1978 para o xadrez. A fórmula da pontuação esperada e os ajustes pela sede e pela margem de gols seguiram a metodologia do *World Football Elo Ratings* [@eloratings]. Para uma diferença de pontuação pré-jogo $\Delta$ ajustada pela sede, a expectativa foi $E=1/(1+10^{-\Delta/400})$. A pontuação foi atualizada por $R_{\text{novo}}=R_{\text{anterior}}+KM(S-E)$, em que $S$ foi o resultado observado, $K$ foi o fator de atualização e $M$ foi o multiplicador por margem de gols quando ativado. O projeto definiu os parâmetros e o recorte de partidas.
+
+O grupo adaptou também o Glicko-2 descrito por @glickman. Cada edição representou um período de avaliação. Os jogos foram avaliados com os valores do início da edição. Ao final, foram atualizados a pontuação ($r$), seu desvio (*rating deviation*, RD) e a volatilidade ($\sigma$), que representou a variação esperada da pontuação. Os valores iniciais foram $r=1.500$, $\mathrm{RD}=350$ e $\sigma=0{,}06$. O projeto incorporou o bônus de sede à diferença de pontuação. Nos dois sistemas, os resultados em campo receberam 1 para vitória, 0,5 para empate e 0 para derrota. Uma partida empatada e decidida nos pênaltis recebeu 0,5 para cada seleção.
+
+## Ambiente computacional e ferramentas de análise
+
+A preparação dos dados e as análises estatísticas foram realizadas em R, com o RStudio como ambiente de desenvolvimento e teste [@rproject; @rstudio]. Para a conferência da base, scripts em R leram as tabelas originais, verificaram os valores do registro de correções e aplicaram os ajustes documentados.
+
+O painel foi desenvolvido com Shiny [@shiny]. O pacote `bslib` organizou a interface e o `dplyr` foi usado na filtragem e na agregação dos dados [@bslib; @dplyr]. Os gráficos foram produzidos com `ggplot2` e `plotly`, conforme a aba. O pacote `DT` foi usado para exibir tabelas interativas [@ggplot2; @plotly; @rdatatable].
+
+O relatório foi elaborado em Quarto. O `knitr` executou o código R durante a renderização e integrou as tabelas e os gráficos calculados a partir da base corrigida [@quarto; @knitr]. As citações e as referências foram geradas a partir do arquivo BibTeX.
+
+# Resultados e discussão {#sec-resultados}
+
+## Gols por edição e placares
+
+A análise comparou o volume de gols de cada edição e a frequência com que os gols ocorreram por partida. Nas `r nrow(edicoes)` edições analisadas, de 1930 a 2018, foram registrados **`r numero(sum(partidas$gols))` gols em `r numero(nrow(partidas))` partidas**, com média geral de **`r numero(mean(partidas$gols), 2)` gols por jogo**. A **maior média** ocorreu em **1954**, com **5,38 gols por partida** (140 em 26 jogos). A **menor média** ocorreu em **1990**, com **2,21 gols por partida** (115 em 52 jogos). A @fig-gols apresentou a distribuição de gols por partida e a média de cada edição.
+
+Em números absolutos, **1998 e 2014** registraram os **maiores totais**, com **171 gols em 64 partidas** cada. **1930 e 1934** registraram os **menores totais**, com **70 gols** em 18 e 17 partidas, respectivamente. O número de jogos ajudou a explicar a diferença entre os dois indicadores. Em 1954, a média chegou a 5,38 em 26 jogos. Em 1998 e 2014, as 64 partidas resultaram em um total maior, com média de 2,67 nas duas edições.
 
 ```{r}
-#| label: stats-basicas
-#| include: false
-
-n_obs      <- nrow(dados)
-n_vars     <- ncol(dados)
-media_cons <- mean(dados$consumo_mpg) |> round(2)
-dp_cons    <- sd(dados$consumo_mpg) |> round(2)
-min_cons   <- min(dados$consumo_mpg)
-max_cons   <- max(dados$consumo_mpg)
+#| label: fig-gols
+#| fig-cap: "Distribuição de gols por partida nas Copas de 1930 a 2018"
+#| fig-alt: "Boxplots de gols por partida por edição, com a maior média em 1954."
+#| fig-width: 8
+#| fig-height: 4.2
+par(mar = c(4.2, 4, 0.6, 0.8), las = 1, cex = 0.9)
+boxplot(gols ~ year, data = partidas, col = "#DCEAF1", border = "#36566E",
+        xlab = "Edição da Copa", ylab = "Gols por partida", xaxt = "n")
+marcas <- seq(1, nrow(edicoes), by = 2)
+axis(1, at = marcas, labels = edicoes$year[marcas], cex.axis = 0.78)
+lines(seq_len(nrow(edicoes)), edicoes$media_gols, col = "#08796B", lwd = 2)
+legend("topright", legend = "Média", col = "#08796B", lwd = 2, bty = "n")
 ```
 
-O conjunto de dados é composto por `r n_obs` observações e `r n_vars` variáveis. 
-A variável de interesse principal, consumo em milhas por galão, apresenta média de 
-`r media_cons` mpg (DP = `r dp_cons`), com valores entre `r min_cons` e `r max_cons` mpg.
+Fonte: elaboração própria com os dados corrigidos do projeto.
 
-## Pré-processamento
-
-[Descreva as etapas de limpeza, transformação ou seleção de variáveis realizadas.]
+Na série completa, o **1 × 0** foi o placar mais frequente, com **172 ocorrências (19,1%)**, seguido pelo **2 × 1**, com **141 (15,7%)**. A @tbl-placares reuniu os cinco resultados mais frequentes.
 
 ```{r}
-#| label: preprocessamento
-
-# Exemplo: verificação e tratamento de valores ausentes
-dados_limpos <- dados |>
-  drop_na() |>
-  mutate(
-    transmissao = factor(transmissao, levels = c(0, 1), 
-                         labels = c("Automático", "Manual")),
-    cilindros   = factor(cilindros)
-  )
-
-cat("Observações após limpeza:", nrow(dados_limpos), "\n")
-cat("Valores ausentes removidos:", nrow(dados) - nrow(dados_limpos), "\n")
+#| label: tbl-placares
+#| tbl-cap: "Cinco placares mais frequentes na série histórica"
+#| results: asis
+freq <- head(sort(table(placares), decreasing = TRUE), 5L)
+tabela(data.frame(Placar = names(freq), Partidas = as.integer(freq),
+                  Percentual = paste0(numero(100 * as.numeric(freq) / nrow(partidas), 1), "%")))
 ```
 
-## Técnicas Estatísticas
+Fonte: elaboração própria com os dados corrigidos do projeto.
 
-As análises realizadas neste trabalho incluem:
+Para situar os resultados na literatura, o grupo calculou os totais da base corrigida para o período estudado por @marques-junior2012 e os comparou com os valores publicados. De 1930 a 2010, a base corrigida registrou **`r sum(partidas$year <= 2010)` partidas e `r numero(sum(partidas$gols[partidas$year <= 2010]))` gols**, enquanto o artigo informou **715 partidas e 2.220 gols**. Em 1970, por exemplo, o artigo considerou 23 partidas para calcular a média, enquanto a base corrigida registrou 32. Essa diferença de denominador afetou a comparação das médias. Em **2018**, o projeto registrou **169 gols em 64 partidas**. O total de gols coincidiu com o publicado por @kubayi2020.
 
-1. **Análise descritiva**: medidas de tendência central, dispersão e distribuição das variáveis;
-2. **Visualização exploratória**: histogramas, boxplots e gráficos de dispersão;
-3. **[Adicione as técnicas que você usará]**: ex. teste de hipóteses, correlação, regressão.
+## Gols na fase de grupos e no mata-mata
 
-Todas as análises foram conduzidas no ambiente R [@R2024], com auxílio dos pacotes 
-`tidyverse` [@Wickham2019] e `ggplot2` [@Wickham2016].
-
-# Resultados e Discussão {#sec-resultados}
-
-## Análise Descritiva
-
-A @tbl-descritiva apresenta as principais estatísticas descritivas das variáveis numéricas do 
-conjunto de dados.
+A análise comparou a quantidade de gols por partida na fase de grupos e no mata-mata para verificar como a média variou entre essas etapas. Na fase de grupos, as seleções disputaram a classificação pelo desempenho em um conjunto de jogos. No mata-mata, os confrontos definiram a classificação ou a colocação final das equipes. O quadrangular final de 1950 foi apresentado separadamente porque o título foi decidido pela classificação em um grupo final.
 
 ```{r}
-#| label: tbl-descritiva
-#| tbl-cap: "Estatísticas descritivas das variáveis numéricas."
-
-dados_limpos |>
-  select(consumo_mpg, cilindrada, potencia_hp, peso_ton) |>
-  summarise(across(everything(), list(
-    Média  = \(x) round(mean(x), 2),
-    Mediana = \(x) round(median(x), 2),
-    DP     = \(x) round(sd(x), 2),
-    Mín    = \(x) round(min(x), 2),
-    Máx    = \(x) round(max(x), 2)
-  ))) |>
-  pivot_longer(everything(), names_sep = "_", names_to = c("Variável", "Estatística")) |>
-  pivot_wider(names_from = "Estatística", values_from = "value") |>
-  kbl(booktabs = TRUE, align = "lrrrrr") |>
-  kable_styling(
-    bootstrap_options = c("striped", "hover", "condensed"),
-    full_width = FALSE
-  )
+#| label: tbl-fases
+#| tbl-cap: "Gols por tipo de fase nas Copas de 1930 a 2018"
+#| results: asis
+n_fase <- table(partidas$fase)
+g_fase <- tapply(partidas$gols, partidas$fase, sum)
+fases <- c("Grupos", "Mata-mata", "Quadrangular final")
+tabela(data.frame(Fase = fases, Partidas = as.integer(n_fase[fases]),
+                  Gols = as.integer(g_fase[fases]),
+                  Média = numero(g_fase[fases] / n_fase[fases], 2),
+                  Mediana = numero(tapply(partidas$gols, partidas$fase, median)[fases], 1)),
+       row.names = FALSE)
 ```
 
-## Distribuição das Variáveis
+Fonte: elaboração própria com os dados corrigidos do projeto.
 
-A @fig-histogramas apresenta a distribuição das principais variáveis do conjunto de dados.
+No conjunto das edições analisadas, a **fase de grupos registrou 1.782 gols em 664 partidas**, com média de **2,68 gols por jogo**. O **mata-mata registrou 735 gols em 230 partidas**, com média de **3,20 gols por jogo**. A mediana foi de **3 gols por partida** no mata-mata e de **2** na fase de grupos. O quadrangular final de 1950 registrou **31 gols em seis jogos**, com média de **5,17**. Esse resultado correspondeu a uma etapa específica de uma única edição.
+
+A comparação reuniu partidas disputadas sob formatos diferentes e incluiu os gols marcados na prorrogação. Quanto à forma de decisão, foram registradas **`r sum(aet)` partidas decididas na prorrogação**, **`r sum(penaltis)` nos pênaltis** e **`r sum(empate_prorrogacao)` empates após a prorrogação**. As cobranças da disputa por pênaltis ficaram fora da contagem de gols.
+
+## Público total e média de público
+
+O público nas Copas foi analisado por dois indicadores. O público total correspondeu à soma das entradas nos estádios ao longo da edição. O público médio correspondeu a esse total dividido pelo número de partidas. A @fig-publico mostrou como os indicadores variaram ao longo do tempo. A @tbl-cor-sedes e a @tbl-cor-publico complementaram essa leitura ao comparar os indicadores de público com o número de partidas e de cidades-sede nas 21 edições.
 
 ```{r}
-#| label: fig-histogramas
-#| fig-cap: "Distribuição de consumo e potência dos veículos."
-#| fig-subcap:
-#|   - "Consumo (mpg)"
-#|   - "Potência (hp)"
-#| layout-ncol: 2
-#| fig-width: 5
-#| fig-height: 4
-
-# Histograma 1: consumo
-ggplot(dados_limpos, aes(x = consumo_mpg)) +
-  geom_histogram(bins = 10, fill = "#2C7BB6", color = "white", alpha = 0.85) +
-  geom_vline(aes(xintercept = mean(consumo_mpg)), 
-             color = "#D7191C", linetype = "dashed", linewidth = 1) +
-  labs(x = "Consumo (mpg)", y = "Frequência") +
-  annotate("text", x = mean(dados_limpos$consumo_mpg) + 1.5, 
-           y = 7, label = paste0("Média: ", round(mean(dados_limpos$consumo_mpg), 1)),
-           color = "#D7191C", size = 3.5)
-
-# Histograma 2: potência
-ggplot(dados_limpos, aes(x = potencia_hp)) +
-  geom_histogram(bins = 10, fill = "#1A9641", color = "white", alpha = 0.85) +
-  geom_vline(aes(xintercept = mean(potencia_hp)), 
-             color = "#D7191C", linetype = "dashed", linewidth = 1) +
-  labs(x = "Potência (hp)", y = "Frequência")
+#| label: fig-publico
+#| fig-cap: "Público total e médio por partida em cada edição"
+#| fig-alt: "Gráficos de público total e médio por edição, ambos com pico em 1994."
+#| fig-width: 8
+#| fig-height: 4.1
+par(mfrow = c(1, 2), mar = c(4.2, 4.1, 0.8, 0.7), las = 1, cex = 0.9)
+for (serie in list(list(val = edicoes$attendance / 1e6, eixo = "Público total (milhões)"),
+                   list(val = edicoes$media_publico / 1e3, eixo = "Média por jogo (milhares)"))) {
+  plot(edicoes$year, serie$val, type = "o", pch = 16, col = "#275D79",
+       las = 1, lwd = 2, xlab = "Edição", ylab = serie$eixo)
+  i <- which.max(serie$val)
+  points(edicoes$year[i], serie$val[i], pch = 16, cex = 1.6, col = "#BA7B0A")
+}
 ```
 
-## Análise por Grupos
-
-A @fig-boxplot mostra a distribuição do consumo segundo o tipo de transmissão.
+Fonte: elaboração própria com os dados corrigidos do projeto.
 
 ```{r}
-#| label: fig-boxplot
-#| fig-cap: "Consumo médio por tipo de transmissão e número de cilindros."
-#| fig-width: 7
-#| fig-height: 4.5
-
-ggplot(dados_limpos, aes(x = transmissao, y = consumo_mpg, fill = cilindros)) +
-  geom_boxplot(alpha = 0.75, outlier.shape = 21) +
-  scale_fill_brewer(palette = "Set2", name = "Cilindros") +
-  labs(
-    x     = "Tipo de Transmissão",
-    y     = "Consumo (mpg)",
-    title = "Distribuição do consumo por transmissão e cilindros"
-  ) +
-  theme(legend.position = "right")
+#| label: tbl-cor-sedes
+#| tbl-cap: "Correlação entre o número de partidas e de cidades-sede por edição"
+#| results: asis
+cidades_por_edicao <- tapply(trimws(partidas$city), partidas$year,
+                             function(cidades) length(unique(cidades)))
+edicoes$cidades_sede <- unname(cidades_por_edicao[as.character(edicoes$year)])
+correlacoes <- cor(edicoes[c("games", "cidades_sede", "attendance", "media_publico")],
+                   method = "pearson")
+tabela(data.frame(Indicadores = "Número de partidas × Número de cidades-sede",
+                  Pearson = numero(correlacoes["games", "cidades_sede"], 2)))
 ```
+
+Fonte: elaboração própria com os dados corrigidos do projeto.
 
 ```{r}
-#| label: stats-grupos
-#| include: false
-
-resumo_trans <- dados_limpos |>
-  group_by(transmissao) |>
-  summarise(media = round(mean(consumo_mpg), 1), .groups = "drop")
-
-media_manual    <- resumo_trans |> filter(transmissao == "Manual") |> pull(media)
-media_automatico <- resumo_trans |> filter(transmissao == "Automático") |> pull(media)
+#| label: tbl-cor-publico
+#| tbl-cap: "Correlações entre o público e o número de partidas e de cidades-sede por edição"
+#| results: asis
+estrutura <- c("games", "cidades_sede")
+tabela(data.frame(Indicador = c("Número de partidas", "Número de cidades-sede"),
+                  `Público total` = numero(correlacoes[estrutura, "attendance"], 2),
+                  `Público médio por partida` = numero(correlacoes[estrutura, "media_publico"], 2),
+                  check.names = FALSE), row.names = FALSE)
 ```
 
-Veículos com transmissão manual apresentaram consumo médio de `r media_manual` mpg, 
-superior ao observado em veículos automáticos (`r media_automatico` mpg), 
-sugerindo que [**interprete o resultado no contexto do seu tema**].
+Fonte: elaboração própria com os dados corrigidos do projeto.
 
-## Relação Entre Variáveis
+Entre a primeira e a última edição analisada, o público total passou de **`r numero(edicoes$attendance[edicoes$year == 1930])` entradas em 1930** para **`r numero(edicoes$attendance[edicoes$year == 2018])` em 2018**, com oscilações ao longo da série. O maior público ocorreu em **1994**, tanto no total, com **`r numero(max(edicoes$attendance))` entradas**, quanto na média, com **`r numero(max(edicoes$media_publico))` por partida**. As edições com mais partidas também tenderam a reunir mais cidades-sede, com correlação de **`r numero(correlacoes["games", "cidades_sede"], 2)`**.
 
-A @fig-dispersao explora a relação entre peso e consumo dos veículos.
+O número de partidas apresentou correlação de **`r numero(correlacoes["games", "attendance"], 2)` com o público total** e de **`r numero(correlacoes["games", "media_publico"], 2)` com o público médio por jogo**. A primeira associação era esperada, pois o público total acumulou as entradas de todas as partidas da edição. O número de cidades-sede teve pouca associação linear com o público médio (**`r numero(correlacoes["cidades_sede", "media_publico"], 2)`**). Essas correlações descreveram o comportamento conjunto dos indicadores nas edições analisadas.
+
+## Desempenhos notáveis das seleções
+
+A análise exploratória reuniu indicadores de três abas do painel Shiny. A aba **1. Desempenho por seleção** forneceu os indicadores de jogos e gols. A aba **8. Estreias em Copas** orientou a identificação das seleções com uma única participação. A aba **9. Campeões e finais** serviu de referência para a análise dos títulos e das decisões. A @tbl-destaques resumiu os destaques das 21 edições de 1930 a 2018.
 
 ```{r}
-#| label: fig-dispersao
-#| fig-cap: "Relação entre peso e consumo dos veículos, por tipo de transmissão."
-#| fig-width: 7
-#| fig-height: 4.5
-
-ggplot(dados_limpos, aes(x = peso_ton, y = consumo_mpg, 
-                          color = transmissao, shape = transmissao)) +
-  geom_point(size = 3, alpha = 0.8) +
-  geom_smooth(method = "lm", se = TRUE, alpha = 0.15) +
-  scale_color_manual(values = c("Automático" = "#E66101", "Manual" = "#5E3C99"),
-                     name = "Transmissão") +
-  scale_shape_manual(values = c(16, 17), name = "Transmissão") +
-  labs(
-    x = "Peso (1000 lbs)",
-    y = "Consumo (mpg)",
-    title = "Peso vs. Consumo por tipo de transmissão"
-  )
+#| label: tbl-destaques
+#| tbl-cap: "Destaques das seleções nas Copas do Mundo de 1930 a 2018"
+#| results: asis
+padronizar_selecao <- function(x) {
+  x[x == "West Germany"] <- "Germany"
+  x[x == "United States"] <- "USA"
+  x
+}
+nomes_pt <- c(
+  Brazil = "Brasil", Germany = "Alemanha", Italy = "Itália",
+  Angola = "Angola", `East Germany` = "Alemanha Oriental",
+  `Bosnia and Herzegovina` = "Bósnia e Herzegovina", Canada = "Canadá",
+  `China PR` = "China", Cuba = "Cuba", `United Arab Emirates` = "Emirados Árabes Unidos",
+  Slovakia = "Eslováquia", Haiti = "Haiti", `Dutch East Indies` = "Índias Orientais Neerlandesas",
+  Iraq = "Iraque", Iceland = "Islândia", Israel = "Israel", Jamaica = "Jamaica",
+  Kuwait = "Kuwait", Wales = "País de Gales", Panama = "Panamá",
+  `FR Yugoslavia` = "República Federal da Iugoslávia", `Czech Republic` = "República Tcheca",
+  `Serbia and Montenegro` = "Sérvia e Montenegro", Togo = "Togo",
+  `Trinidad and Tobago` = "Trinidad e Tobago", Ukraine = "Ucrânia", Zaire = "Zaire"
+)
+traduzir <- function(x) {
+  resultado <- unname(nomes_pt[x])
+  ifelse(is.na(resultado), x, resultado)
+}
+jogos_por_selecao <- data.frame(
+  ano = rep(partidas$year, 2L),
+  selecao = padronizar_selecao(c(partidas$home_team, partidas$away_team)),
+  gols = c(partidas$home_score, partidas$away_score)
+)
+participacoes <- sort(table(unique(jogos_por_selecao[c("ano", "selecao")])$selecao),
+                      decreasing = TRUE)
+gols_selecao <- sort(tapply(jogos_por_selecao$gols, jogos_por_selecao$selecao, sum),
+                     decreasing = TRUE)
+titulos <- sort(table(padronizar_selecao(edicoes$winner)), decreasing = TRUE)
+partidas_finais <- subset(partidas, stage == "Final")
+finais <- sort(table(padronizar_selecao(c(partidas_finais$home_team,
+                                         partidas_finais$away_team))), decreasing = TRUE)
+finais_perdidas <- sort(table(padronizar_selecao(partidas_finais$losing_team)),
+                        decreasing = TRUE)
+lideres <- c(titulos[1], gols_selecao[1], finais[1], finais_perdidas[1], participacoes[1:3])
+uma_edicao <- traduzir(names(participacoes[participacoes == 1]))
+chave_alfabetica <- chartr("áàâãéêíóôõúüç", "aaaaeeiooouuc", tolower(uma_edicao))
+uma_edicao <- uma_edicao[order(chave_alfabetica, method = "radix")]
+tabela(data.frame(
+  Indicador = c("Maior número de títulos", "Maior número de gols marcados",
+                "Maior número de finais disputadas", "Maior número de finais perdidas",
+                "Participações — 1º lugar", "Participações — 2º lugar",
+                "Participações — 3º lugar", "Seleções com uma única participação"),
+  Seleção = c(traduzir(names(lideres)), "Conjunto de seleções"),
+  Resultado = c(paste(as.integer(lideres), c("títulos", "gols", "finais", "derrotas em finais",
+                                            rep("edições", 3))), paste(length(uma_edicao), "seleções"))
+), row.names = FALSE)
 ```
 
-[**Interprete o gráfico**: O que a relação entre as variáveis indica? Há algum padrão interessante?]
+Fonte: elaboração própria com os dados corrigidos do projeto.
+
+Nota: os resultados da Alemanha incluíram os da Alemanha Ocidental. A Alemanha Oriental foi contabilizada separadamente. As finais corresponderam às partidas registradas nessa fase. Em 1950, o título foi decidido em um quadrangular final.
+
+O **Brasil** foi o maior campeão, com **cinco títulos**, e a seleção que mais marcou gols, com **229**. Também liderou em participações, com presença nas **21 edições**, seguido pela **Alemanha**, com **19**, e pela **Itália**, com **18**. A **Alemanha** disputou o maior número de finais, com **oito**, e também perdeu o maior número, com **quatro derrotas**, em 1966, 1982, 1986 e 2002.
+
+Ao todo, **`r length(uma_edicao)` seleções** disputaram uma única edição no período analisado. Foram elas `r paste(paste(head(uma_edicao, -1), collapse = ", "), tail(uma_edicao, 1), sep = " e ")`.
 
 # Conclusão {#sec-conclusao}
 
-[**Instrução**: Sintetize os principais achados, retomando os objetivos enunciados na @sec-intro. 
-Não apresente resultados novos aqui — apenas interprete e contextualize o que foi encontrado.]
+O trabalho analisou as 21 edições da Copa do Mundo masculina disputadas entre 1930 e 2018 e reuniu os resultados em um painel interativo desenvolvido em R com Shiny. A conferência da base foi uma etapa da análise. A correção da sede da partida entre Austrália e Países Baixos em 2014, por exemplo, alterou de cinco para quatro o total de jogos atribuído a Curitiba. O registro das correções permitiu rastrear os ajustes aplicados aos dados utilizados no painel e no relatório.
 
-Este trabalho apresentou uma análise estatística de [**tema**], com base em um conjunto de 
-dados contendo `r n_obs` observações. Os principais achados foram:
+A análise de gols mostrou a importância de apresentar totais e médias por partida. **1998 e 2014** registraram os maiores totais de gols, enquanto **1954** teve a maior média por jogo. No conjunto das edições, o mata-mata apresentou média superior à da fase de grupos. Na análise de público, **1994** registrou o maior total e a maior média por partida. O número de jogos apresentou uma associação mais forte com o público total do que com o público médio, resultado coerente com o fato de que o total acumulou as entradas de todas as partidas da edição.
 
-- [Achado 1 — com referência à seção ou figura correspondente, ex.: conforme @fig-boxplot];
-- [Achado 2];
-- [Achado 3].
+Entre as seleções, o **Brasil** liderou em títulos, gols marcados e participações, enquanto a **Alemanha** disputou e perdeu o maior número de finais. Esses resultados sintetizaram o que o painel permitiu explorar em diferentes recortes. O **Quarto** reuniu a metodologia, as tabelas e os gráficos em um relatório que pôde ser reproduzido a partir da base corrigida.
 
-[Limitações do estudo e sugestões para trabalhos futuros, se pertinente.]
+# Declaração de uso de inteligência artificial {.unnumbered}
 
-::: {.callout-note}
-# Declaração de Uso de Inteligência Artificial
-
-Este trabalho utilizou ferramentas de inteligência artificial (IA) como auxílio no processo de elaboração. 
-Especificamente, [**descreva aqui**: ex. "o assistente Claude (Anthropic) foi utilizado para revisão 
-gramatical e sugestões de estrutura textual"]. Todas as análises estatísticas, interpretações dos 
-resultados e conclusões são de responsabilidade exclusiva dos autores. O uso de IA foi restrito a 
-[**descreva a limitação**: ex. "apoio na escrita e formatação, não na condução das análises"]. 
-Os autores declaram que revisaram criticamente todo o conteúdo gerado com auxílio de IA.
-:::
-
----
+A inteligência artificial (IA) foi utilizada para auxiliar na organização dos arquivos do projeto, na busca e consulta de fontes e na execução de testes dos códigos. Também apoiou a identificação e a correção de falhas no aplicativo Shiny e na renderização do relatório em Quarto. Na redação, foi utilizada para revisar a clareza do texto e a consistência da apresentação dos resultados.
 
 # Referências {.unnumbered}
 
 ::: {#refs}
 :::
 
+# APÊNDICE A — Registro de alterações da base {.unnumbered}
+
+A tabela reuniu as 100 entradas do registro de auditoria. Os valores foram mantidos na codificação da base, inclusive os nomes em inglês. Um travessão indicou um valor anterior vazio. As justificativas, as linhas dos arquivos originais e as fontes específicas de cada ajuste foram registradas no [CSV de auditoria do projeto](https://github.com/IurySilva87/Grupo_3_World_Cup/blob/c314051/data/conferencia/registro_correcoes_copas.csv), incluído com o relatório.
+
+```{r}
+#| label: tbl-registro
+#| tbl-cap: "Registro integral das alterações aplicadas aos arquivos do projeto"
+#| results: asis
+campos <- c(attendance = "Público", host = "Anfitrião", country = "País-sede",
+            city = "Cidade", stage = "Fase", win_conditions = "Decisão",
+            home_team = "Equipe A", away_team = "Equipe B",
+            winning_team = "Vencedor", losing_team = "Perdedor")
+registro <- data.frame(
+  Ano = auditoria$ano,
+  Registro = auditoria$registro,
+  Campo = unname(campos[auditoria$campo]),
+  Original = ifelse(auditoria$valor_original == "", "—", trimws(auditoria$valor_original)),
+  Corrigido = ifelse(auditoria$valor_corrigido == "", "—", trimws(auditoria$valor_corrigido))
+)
+espacos <- auditoria$tipo == "Padronização editorial" & auditoria$campo == "stage"
+registro$Original[espacos] <- gsub("^ | $", "[espaço]", auditoria$valor_original[espacos])
+knitr::kable(registro, align = rep("l", ncol(registro)))
+```
+
+Fonte: registro de correções do Grupo 3. A marca `[espaço]` indicou um espaço na extremidade do texto.
