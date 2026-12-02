@@ -13,6 +13,7 @@ source("code/funcoes/selecoes.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/desempenho_selecao.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/sedes_jogos.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/gols_copas.R", local = TRUE, encoding = "UTF-8")
+source("code/modulos/estreias_copas.R", local = TRUE, encoding = "UTF-8")
 
 source("code/aba_utils.R", local = TRUE, encoding = "UTF-8")
 source("code/aba_rivais.R", local = TRUE, encoding = "UTF-8")
@@ -35,7 +36,8 @@ ui <- page_navbar(
   nav_panel("Carrasco e freguês", rivaisUI("rivais")),
   nav_panel("Ranking Elo e Glicko-2", eloUI("elo")),
   crescimentoUI("crescimento", dados$worldcups),
-  prorrogacaoUI("prorrogacao", dados$worldcups)
+  prorrogacaoUI("prorrogacao", dados$worldcups),
+  estreias_copas_ui("estreias", sort(dados$worldcups$year))
 )
 
 server <- function(input, output, session) {
@@ -46,6 +48,7 @@ server <- function(input, output, session) {
   eloServer("elo", dados$wcmatches, traduzir_selecao, traduzir_fase)
   crescimentoServer("crescimento", dados$worldcups, dados$wcmatches)
   prorrogacaoServer("prorrogacao", dados$worldcups, dados$wcmatches)
+  estreias_copas_server("estreias", dados$worldcups, dados$wcmatches)
 }
 
 shinyApp(ui = ui, server = server)
