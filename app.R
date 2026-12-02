@@ -22,11 +22,14 @@ source("code/aba_elo.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/crescimento.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/prorrogacao.R", local = TRUE, encoding = "UTF-8")
 
+source("code/modulos/aba_6_podio.R", local = TRUE, encoding = "UTF-8")
+
 # O caminho explícito também atende ao atalho em code/arquivo_shiny.R.
 pasta_bandeiras <- normalizePath("www/bandeiras", mustWork = TRUE)
 addResourcePath("copas-bandeiras", pasta_bandeiras)
 
 dados <- preparar_dados_copas()
+dados_podio <- preparar_podio_copas(dados$worldcups, dados$wcmatches)
 ui <- page_navbar(
   title = "Estatísticas das Copas do Mundo de Futebol: 1930-2018",
   theme = bs_theme(version = 5, bootswatch = "flatly"),
@@ -37,7 +40,8 @@ ui <- page_navbar(
   nav_panel("Ranking Elo e Glicko-2", eloUI("elo")),
   crescimentoUI("crescimento", dados$worldcups),
   prorrogacaoUI("prorrogacao", dados$worldcups),
-  estreias_copas_ui("estreias", sort(dados$worldcups$year))
+  estreias_copas_ui("estreias", sort(dados$worldcups$year)),
+  aba6_ui(dados$worldcups)
 )
 
 server <- function(input, output, session) {
@@ -49,6 +53,7 @@ server <- function(input, output, session) {
   crescimentoServer("crescimento", dados$worldcups, dados$wcmatches)
   prorrogacaoServer("prorrogacao", dados$worldcups, dados$wcmatches)
   estreias_copas_server("estreias", dados$worldcups, dados$wcmatches)
+  aba6_server(input, output, session, dados_podio)
 }
 
 shinyApp(ui = ui, server = server)
