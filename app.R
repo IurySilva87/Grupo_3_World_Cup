@@ -1,13 +1,48 @@
 library(shiny)
 library(bslib)
+library(bsicons)
+library(dplyr)
+library(ggplot2)
+library(ggrepel)
+library(maps)
+library(magick)
 
-ui <- page_sidebar(
-  title = "Projeto World Cup - UFPR",
-  sidebar = sidebar("Filtros"),
-  "Conteudo principal do dashboard"
+source("code/01_read_data.R", local = TRUE, encoding = "UTF-8")
+source("code/dados/auditoria_copas.R", local = TRUE, encoding = "UTF-8")
+source("code/funcoes/selecoes.R", local = TRUE, encoding = "UTF-8")
+source("code/modulos/desempenho_selecao.R", local = TRUE, encoding = "UTF-8")
+source("code/aba_6_podio.R", local = TRUE, encoding = "UTF-8")
+source("code/modulos/sedes_jogos.R", local = TRUE, encoding = "UTF-8")
+source("code/modulos/gols_copas.R", local = TRUE, encoding = "UTF-8")
+
+source("code/aba_utils.R", local = TRUE, encoding = "UTF-8")
+source("code/aba_rivais.R", local = TRUE, encoding = "UTF-8")
+source("code/aba_elo.R", local = TRUE, encoding = "UTF-8")
+
+
+# O caminho explícito também atende ao atalho em code/arquivo_shiny.R.
+pasta_bandeiras <- normalizePath("www/bandeiras", mustWork = TRUE)
+addResourcePath("copas-bandeiras", pasta_bandeiras)
+
+dados <- preparar_dados_copas()
+ui <- page_navbar(
+  title = "Estatísticas das Copas do Mundo de Futebol: 1930-2018",
+  theme = bs_theme(version = 5, bootswatch = "flatly"),
+  desempenho_selecao_ui("desempenho", dados$wcmatches),
+  sedes_jogos_ui("sedes"),
+  gols_copas_ui("gols", dados$wcmatches),
+  aba6_ui(),
+  nav_panel("Carrasco e freguês", rivaisUI("rivais")),
+  nav_panel("Ranking Elo e Glicko-2", eloUI("elo"))
 )
 
 server <- function(input, output, session) {
+  desempenho_selecao_server("desempenho", dados$worldcups, dados$wcmatches, pasta_bandeiras)
+  sedes_jogos_server("sedes", dados$worldcups, dados$wcmatches)
+  gols_copas_server("gols", dados$worldcups, dados$wcmatches)
+  aba6_server(input, output, session)
+  rivaisServer("rivais", dados$wcmatches, traduzir_selecao, traduzir_fase)
+  eloServer("elo", dados$wcmatches, traduzir_selecao, traduzir_fase)
 }
 
-shinyApp(ui, server)
+shinyApp(ui = ui, server = server)

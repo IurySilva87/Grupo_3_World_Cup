@@ -1,8 +1,9 @@
 # Estatisticas basicas e analise exploratoria
 
-source("code/01_read_data.R")
+source("code/01_read_data.R", local = TRUE, encoding = "UTF-8")
+source("code/dados/auditoria_copas.R", local = TRUE, encoding = "UTF-8")
 
-compute_basic_stats <- function(wc_data = load_world_cup_data("data/raw"),
+compute_basic_stats <- function(wc_data = preparar_dados_copas(),
                                 save_results = TRUE,
                                 out_dir = "results") {
   wc <- wc_data$worldcups
