@@ -48,35 +48,47 @@ gols_copas_ui <- function(id, m_df) {
         )
       ),
 
-      card(
-        full_screen = TRUE,
-        card_header("Evolução dos gols por jogo nas Copas"),
-        card_body(
-          tags$details(
-            class = "mb-3 border-bottom pb-3",
-            tags$summary(class = "fw-semibold text-primary", "Como ler este gráfico?"),
-            tags$ul(
-              class = "mb-0 mt-2",
-              tags$li(tags$strong("Linha ou ponto verde — média. "),
-                      "É o total de gols da Copa dividido pelo número de jogos."),
-              tags$li(tags$strong("Traço dentro da caixa — mediana. "),
-                      "É o valor do meio quando os jogos são ordenados pela quantidade de gols."),
-              tags$li(tags$strong("Caixa azul — faixa central. "),
-                      "Mostra onde ficaram os 50% centrais dos resultados, em número de gols por partida."),
-              tags$li(tags$strong("Pontos cinza — placares atípicos. "),
-                      "São jogos com quantidade de gols bem distante da faixa central daquela Copa.")
-            )
-          ),
-          div(
-            class = "position-relative",
-            plotOutput(
-              ns("grafico_media_gols"), height = "380px",
-              hover = hoverOpts(ns("hover_media_gols"), delay = 65, delayType = "throttle")
+      layout_columns(
+        col_widths = breakpoints(sm = c(12, 12), lg = c(6, 6)),
+        fill = FALSE,
+        card(
+          full_screen = TRUE,
+          card_header("Evolução dos gols por jogo nas Copas"),
+          card_body(
+            tags$details(
+              class = "mb-3 border-bottom pb-3",
+              tags$summary(class = "fw-semibold text-primary", "Como ler este gráfico?"),
+              tags$ul(
+                class = "mb-0 mt-2",
+                tags$li(tags$strong("Linha ou ponto verde — média. "),
+                        "É o total de gols da Copa dividido pelo número de jogos."),
+                tags$li(tags$strong("Traço dentro da caixa — mediana. "),
+                        "É o valor do meio quando os jogos são ordenados pela quantidade de gols."),
+                tags$li(tags$strong("Caixa azul — faixa central. "),
+                        "Mostra onde ficaram os 50% centrais dos resultados, em número de gols por partida."),
+                tags$li(tags$strong("Pontos cinza — placares atípicos. "),
+                        "São jogos com quantidade de gols bem distante da faixa central daquela Copa.")
+              )
             ),
-            uiOutput(ns("detalhes_hover_media_gols"))
-          ),
+            div(
+              class = "position-relative",
+              plotOutput(
+                ns("grafico_media_gols"), height = "380px",
+                hover = hoverOpts(ns("hover_media_gols"), delay = 65, delayType = "throttle")
+              ),
+              uiOutput(ns("detalhes_hover_media_gols"))
+            ),
+            uiOutput(ns("resumo_media_gols"), role = "status")
+          )
+        ),
+        placares_copas_card(ns)
+      ),
+
+      card(
+        fill = FALSE,
+        card_body(
           radioButtons(
-            ns("modo_media_gols"), "Exibição",
+            ns("modo_media_gols"), "Exibição dos dois gráficos",
             choices = c("Até a edição" = "progressivo", "Só esta edição" = "individual"),
             selected = "progressivo", inline = TRUE
           ),
@@ -87,7 +99,7 @@ gols_copas_ui <- function(id, m_df) {
             div(
               div(
                 class = "d-flex justify-content-between align-items-baseline mb-1",
-                tags$label(`for` = ns("deslizar_media_gols"), "Edição exibida no gráfico"),
+                tags$label(`for` = ns("deslizar_media_gols"), "Edição exibida nos gráficos"),
                 tags$output(id = ns("ano_visivel_media_gols"), `for` = ns("deslizar_media_gols"),
                             class = "fw-semibold", ultimo_ano)
               ),
@@ -111,10 +123,9 @@ gols_copas_ui <- function(id, m_df) {
                 span(primeiro_ano), span(ultimo_ano)
               )
             )
-          }),
-          uiOutput(ns("resumo_media_gols"), role = "status")
+          })
         ),
-        card_footer("Gols no tempo regulamentar e na prorrogação. Cobranças da disputa por pênaltis ficam fora da contagem.")
+        card_footer("Gols no tempo regulamentar e na prorrogação. Cobranças da disputa por pênaltis ficam fora dos placares.")
       ),
 
       card(
@@ -210,6 +221,8 @@ gols_copas_server <- function(id, wc_df, m_df) {
         resumo_historico_gols$year[resumo_historico_gols$year <= ano]
       }
     })
+
+    placares <- placares_copas_server(input, output, m_df, wc_df, ano_consultado, edicoes_exibidas)
 
     output$resumo_media_gols <- renderUI({
       r <- resumo_historico_gols[resumo_historico_gols$year == ano_consultado(), ]
