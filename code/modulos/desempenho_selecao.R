@@ -28,6 +28,9 @@ desempenho_selecao_ui <- function(id, m_df) {
         .resumo-desempenho {
           display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.75rem;
         }
+        .resumo-desempenho .bslib-value-box > .card-body {
+          overflow: visible; padding: 0;
+        }
         .resumo-desempenho .value-box-area {
           align-items: center; justify-content: center; text-align: center;
           padding: 0.65rem 0.4rem; min-height: 90px;
@@ -43,15 +46,15 @@ desempenho_selecao_ui <- function(id, m_df) {
       div(
         class = "resumo-desempenho",
         value_box("Participações", textOutput(ns("total_participacoes_box")),
-                  theme = "primary", max_height = "105px"),
+                  theme = "primary", fill = FALSE),
         value_box("Partidas", textOutput(ns("total_partidas_box")),
-                  theme = "secondary", max_height = "105px"),
+                  theme = "secondary", fill = FALSE),
         value_box("Gols marcados", textOutput(ns("total_gols_pro_box")),
-                  theme = "success", max_height = "105px"),
+                  theme = "success", fill = FALSE),
         value_box("Gols sofridos", textOutput(ns("total_gols_contra_box")),
-                  theme = "secondary", max_height = "105px"),
+                  theme = "secondary", fill = FALSE),
         value_box("Saldo de gols", textOutput(ns("saldo_gols_box")),
-                  theme = "info", max_height = "105px")
+                  theme = "info", fill = FALSE)
       ),
       card(
         fill = FALSE,

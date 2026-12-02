@@ -35,6 +35,28 @@ dados_podio <- preparar_podio_copas(dados$worldcups, dados$wcmatches)
 ui <- page_navbar(
   title = "Estatísticas das Copas do Mundo de Futebol: 1930-2018",
   theme = bs_theme(version = 5, bootswatch = "flatly"),
+  header = tags$head(tags$style(HTML("
+    .bslib-page-navbar > .navbar .navbar-brand {
+      white-space: normal; height: auto; min-width: 0; line-height: 1.3;
+    }
+    @media (min-width: 768px) {
+      .bslib-page-navbar > .navbar > .container-fluid {
+        display: flex; flex-direction: column; align-items: stretch;
+      }
+      .bslib-page-navbar > .navbar .navbar-header,
+      .bslib-page-navbar > .navbar .navbar-collapse {
+        width: 100%; flex: none; min-width: 0;
+      }
+      .bslib-page-navbar > .navbar .navbar-nav {
+        flex-wrap: nowrap; column-gap: 0.45rem; overflow-x: auto;
+      }
+      .bslib-page-navbar > .navbar .navbar-nav > li { flex: 0 0 auto; }
+      .bslib-page-navbar > .navbar .navbar-nav .nav-link {
+        font-size: clamp(0.75rem, 0.92vw, 0.9rem); white-space: nowrap;
+        padding: 0.4rem 0; margin-bottom: 0;
+      }
+    }
+  "))),
   desempenho_selecao_ui("desempenho", dados$wcmatches),
   sedes_jogos_ui("sedes"),
   gols_copas_ui("gols", dados$wcmatches),
@@ -46,6 +68,21 @@ ui <- page_navbar(
   aba6_ui(dados$worldcups),
   publico_copas_ui("publico", dados$worldcups)
 )
+
+# Use rótulos curtos no menu e mantenha os nomes completos como valores das abas.
+rotulos_menu <- c(
+  "Países, cidades sedes e Jogos" = "Sedes e jogos",
+  "Ranking Elo e Glicko-2" = "Elo e Glicko-2",
+  "Seleções e jogos por edição" = "Seleções e jogos",
+  "Estreias em Copas" = "Estreias"
+)
+ui <- htmltools::tagQuery(ui)$find(".navbar .navbar-nav > li > a")$each(function(link, i) {
+  nome <- link$attribs[["data-value"]]
+  rotulo <- if (nome %in% names(rotulos_menu)) rotulos_menu[[nome]] else nome
+  link$attribs$title <- nome
+  link$attribs[["aria-label"]] <- paste0(i, ". ", nome)
+  link$children <- list(paste0(i, ". ", rotulo))
+})$allTags()
 
 server <- function(input, output, session) {
   desempenho_selecao_server("desempenho", dados$worldcups, dados$wcmatches, pasta_bandeiras)
