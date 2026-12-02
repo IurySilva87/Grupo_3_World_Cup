@@ -12,6 +12,7 @@ source("code/dados/auditoria_copas.R", local = TRUE, encoding = "UTF-8")
 source("code/funcoes/selecoes.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/desempenho_selecao.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/sedes_jogos.R", local = TRUE, encoding = "UTF-8")
+source("code/modulos/placares_copas.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/gols_copas.R", local = TRUE, encoding = "UTF-8")
 source("code/modulos/estreias_copas.R", local = TRUE, encoding = "UTF-8")
 
