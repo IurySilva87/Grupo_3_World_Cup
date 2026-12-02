@@ -18,8 +18,8 @@ source("code/aba_utils.R", local = TRUE, encoding = "UTF-8")
 source("code/aba_rivais.R", local = TRUE, encoding = "UTF-8")
 source("code/aba_elo.R", local = TRUE, encoding = "UTF-8")
 
-source("code/modulos/crescimento.R", encoding = "UTF-8")
-source("code/modulos/prorrogacao.R", encoding = "UTF-8")
+source("code/modulos/crescimento.R", local = TRUE, encoding = "UTF-8")
+source("code/modulos/prorrogacao.R", local = TRUE, encoding = "UTF-8")
 
 # O caminho explícito também atende ao atalho em code/arquivo_shiny.R.
 pasta_bandeiras <- normalizePath("www/bandeiras", mustWork = TRUE)
